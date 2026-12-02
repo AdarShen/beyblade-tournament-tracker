@@ -1,46 +1,50 @@
 {% extends "base.html" %}
-{% block title %}Envanter & Parça Kataloğu | Beyblade X Tracker{% endblock %}
+{% block title %}Envanter | BX // LEDGER{% endblock %}
 
 {% block content %}
 {% if msg %}
-<div class="mb-5 p-3 rounded-lg bg-indigo-950/70 border border-indigo-700 text-indigo-200 text-sm">
+<div class="mb-5 px-3.5 py-2.5 rounded-[2px] bg-th-surface border border-th-border text-th-text text-sm">
     {{ msg }}
 </div>
 {% endif %}
 
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    <!-- Sol: Manuel Parça Ekle & Wiki Sync -->
-    <div class="space-y-4 h-fit">
-        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-            <div class="flex items-center justify-between mb-2">
-                <h2 class="text-base font-bold text-white">Envanter Özeti</h2>
-                <span class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-600/20 text-emerald-300 font-semibold">
-                    <span id="owned-total-badge">{{ total_owned }}</span> / {{ total_all }} Elimde
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <!-- Sol Panel -->
+    <div class="lg:col-span-4 space-y-5">
+        <section class="bg-th-surface border border-th-border rounded-[3px]">
+            <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex items-center justify-between">
+                <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Envanter Özeti</h2>
+                <span class="font-mono text-xs font-semibold text-th-text">
+                    <span id="owned-total-badge">{{ total_owned }}</span> / {{ total_all }}
                 </span>
             </div>
-            <p class="text-xs text-slate-400 mb-4">
-                Sağdaki listeden elindeki parçaları işaretle ve tarttığın gramajları yaz. Ağırlıklar otomatik kaydedilir ve kombo kurarken toplam ağırlık olarak hesaplanır.
-            </p>
-            <form action="/parts/sync-wiki" method="post">
-                <button type="submit"
-                    class="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition">
-                    ↻ Beyblade Wiki'den Yeni Parçaları Çek
-                </button>
-            </form>
-        </div>
+            <div class="p-4 space-y-3">
+                <p class="text-xs text-th-muted leading-relaxed">
+                    Elindeki parçaları işaretle ve tarttığın gramajları gir. Değerler anında kaydedilir ve kombo kurarken toplam ağırlık olarak hesaplanır.
+                </p>
+                <form action="/parts/sync-wiki" method="post">
+                    <button type="submit"
+                        class="w-full py-1.5 rounded-[2px] border border-th-border bg-th-surface2 hover:bg-th-surface3 text-th-text text-xs font-medium transition cursor-pointer">
+                        Beyblade Wiki'den Senkronize Et
+                    </button>
+                </form>
+            </div>
+        </section>
 
-        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-            <h2 class="text-base font-bold text-white mb-3">Manuel Parça Ekle</h2>
-            <form action="/parts" method="post" class="space-y-3">
+        <section class="bg-th-surface border border-th-border rounded-[3px]">
+            <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2">
+                <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Manuel Parça Ekle</h2>
+            </div>
+            <form action="/parts" method="post" class="p-4 space-y-3">
                 <div>
-                    <label class="block text-xs text-slate-400 mb-1">Parça Adı</label>
-                    <input type="text" name="name" required placeholder="Örn: Glory Valkyrie"
-                        class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none" />
+                    <label class="block text-xs font-medium text-th-muted mb-1">Parça Adı</label>
+                    <input type="text" name="name" required placeholder="Glory Valkyrie"
+                        class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
                 <div>
-                    <label class="block text-xs text-slate-400 mb-1">Kategori</label>
+                    <label class="block text-xs font-medium text-th-muted mb-1">Kategori</label>
                     <select name="category"
-                        class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none">
+                        class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none">
                         {% for key, label in category_labels.items() %}
                         <option value="{{ key }}">{{ label }}</option>
                         {% endfor %}
@@ -48,9 +52,9 @@
                 </div>
                 <div class="grid grid-cols-2 gap-3">
                     <div>
-                        <label class="block text-xs text-slate-400 mb-1">Seri</label>
+                        <label class="block text-xs font-medium text-th-muted mb-1">Seri</label>
                         <select name="line"
-                            class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none">
+                            class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none">
                             <option value="BX">BX</option>
                             <option value="UX">UX</option>
                             <option value="CX">CX</option>
@@ -58,87 +62,99 @@
                         </select>
                     </div>
                     <div>
-                        <label class="block text-xs text-slate-400 mb-1">Ağırlık (g)</label>
-                        <input type="text" name="weight_g" placeholder="Örn: 35.42"
-                            class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none" />
+                        <label class="block text-xs font-medium text-th-muted mb-1">Ağırlık (g)</label>
+                        <input type="text" name="weight_g" placeholder="35.42"
+                            class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm font-mono text-th-text focus:border-th-accent focus:outline-none" />
                     </div>
                 </div>
-                <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer pt-1">
-                    <input type="checkbox" name="owned" value="1" checked class="rounded border-slate-600 bg-slate-950 text-emerald-500" />
-                    <span>Envanterimde (Elimde) olarak işaretle</span>
+                <label class="flex items-center gap-2 text-xs text-th-text cursor-pointer pt-1">
+                    <input type="checkbox" name="owned" value="1" checked class="accent-th-accent" />
+                    <span>Envanterimde (Elimde)</span>
                 </label>
-                <button type="submit" class="w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition">
-                    Parçayı Kaydet
+                <button type="submit" class="w-full py-1.5 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold font-medium text-sm transition cursor-pointer">
+                    Kaydet
                 </button>
             </form>
-        </div>
+        </section>
     </div>
 
-    <!-- Sağ: Parça Listesi, Envanter Toggle ve Inline Gramaj -->
-    <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-5">
-        <div class="flex flex-col gap-3 mb-4">
+    <!-- Sağ: Parça Tablosu -->
+    <section class="lg:col-span-8 bg-th-surface border border-th-border rounded-[3px]">
+        <div class="p-4 border-b border-th-border2 bg-th-surface2 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-lg font-bold text-white">Parça Kataloğu ({{ parts|length }})</h2>
-                <div class="inline-flex rounded-lg bg-slate-950 p-1 border border-slate-800 text-xs">
+                <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Parça Kataloğu ({{ parts|length }})</h2>
+                <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-xs font-mono">
                     <a href="/parts?q={{ q }}&category={{ selected_category }}"
-                       class="px-3 py-1 rounded-md font-semibold {% if not owned_only %}bg-indigo-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">
+                       class="px-2.5 py-1 {% if not owned_only %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
                         Tümü
                     </a>
                     <a href="/parts?q={{ q }}&category={{ selected_category }}&owned_only=1"
-                       class="px-3 py-1 rounded-md font-semibold {% if owned_only %}bg-emerald-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">
-                        Sadece Elimdekiler
+                       class="px-2.5 py-1 border-l border-th-border {% if owned_only %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
+                        Elimdekiler
                     </a>
                 </div>
             </div>
 
             <form method="get" action="/parts" class="flex flex-wrap gap-2">
                 {% if owned_only %}<input type="hidden" name="owned_only" value="1" />{% endif %}
-                <input type="text" name="q" value="{{ q }}" placeholder="Parça ara (örn: Wizard, 9-60, Rush)..."
-                    class="flex-1 min-w-[180px] rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-sm text-white focus:border-indigo-500 focus:outline-none" />
+                <input type="text" name="q" value="{{ q }}" placeholder="Parça ara (Wizard, 9-60, Rush)..."
+                    class="flex-1 min-w-[180px] rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 <select name="category" onchange="this.form.submit()"
-                    class="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-sm text-white">
+                    class="rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text">
                     <option value="">Tüm Kategoriler</option>
                     {% for key, label in category_labels.items() %}
                     <option value="{{ key }}" {% if selected_category == key %}selected{% endif %}>{{ label }}</option>
                     {% endfor %}
                 </select>
-                <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm text-white">Ara</button>
+                <button type="submit" class="px-3.5 py-1.5 rounded-[2px] bg-neutral-900 hover:bg-neutral-800 text-sm text-white cursor-pointer">Ara</button>
             </form>
         </div>
 
-        <div class="max-h-[650px] overflow-y-auto divide-y divide-slate-800/70 pr-1">
-            {% for p in parts %}
-            <div class="py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
-                <div class="min-w-[160px]">
-                    <div class="font-medium text-slate-100">{{ p.name }}</div>
-                    <div class="text-[11px] text-slate-400">{{ category_labels.get(p.category, p.category) }}</div>
-                </div>
-
-                <div class="flex items-center gap-2">
-                    <div class="flex items-center gap-1">
-                        <input type="number" step="0.01" min="0" name="weight_g"
-                            value="{{ '%.2f'|format(p.weight_g) if p.weight_g is not none else '' }}"
-                            placeholder="g"
-                            hx-post="/parts/{{ p.id }}/weight"
-                            hx-trigger="change, keyup changed delay:450ms"
-                            hx-swap="none"
-                            class="w-20 text-right rounded-md bg-slate-950 border border-slate-700 focus:border-indigo-500 focus:outline-none px-2 py-1 text-xs text-slate-100" />
-                        <span class="text-xs text-slate-500">g</span>
-                        <span id="w-status-{{ p.id }}" class="w-4 text-center text-[11px]"></span>
-                    </div>
-
-                    <button
-                        hx-post="/parts/{{ p.id }}/toggle-owned"
-                        hx-swap="outerHTML"
-                        class="px-2.5 py-1 rounded-md border text-xs font-semibold transition cursor-pointer min-w-[78px] {% if p.owned %}bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500{% else %}bg-slate-950 hover:bg-slate-800 text-slate-400 border-slate-700{% endif %}">
-                        {% if p.owned %}✓ Elimde{% else %}Yok{% endif %}
-                    </button>
-                </div>
-            </div>
-            {% else %}
-            <p class="py-6 text-center text-sm text-slate-400">Eşleşen parça bulunamadı.</p>
-            {% endfor %}
+        <div class="max-h-[650px] overflow-y-auto">
+            <table class="w-full text-sm border-collapse tabular">
+                <thead class="sticky top-0 bg-th-surface2 border-b border-th-border2 font-mono text-[11px] uppercase text-th-muted">
+                    <tr>
+                        <th class="px-4 py-2 text-left font-medium">Parça</th>
+                        <th class="px-3 py-2 text-left font-medium">Kategori</th>
+                        <th class="px-3 py-2 text-right font-medium">Ağırlık</th>
+                        <th class="px-4 py-2 text-right font-medium">Durum</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-th-border2">
+                    {% for p in parts %}
+                    <tr class="hover:bg-th-hover">
+                        <td class="px-4 py-2 font-medium text-th-text">{{ p.name }}</td>
+                        <td class="px-3 py-2 font-mono text-xs text-th-muted">{{ category_labels.get(p.category, p.category) }}</td>
+                        <td class="px-3 py-1.5 text-right">
+                            <div class="inline-flex items-center gap-1">
+                                <input type="number" step="0.01" min="0" name="weight_g"
+                                    value="{{ '%.2f'|format(p.weight_g) if p.weight_g is not none else '' }}"
+                                    placeholder="0.00"
+                                    hx-post="/parts/{{ p.id }}/weight"
+                                    hx-trigger="change, keyup changed delay:450ms"
+                                    hx-swap="none"
+                                    class="w-20 text-right font-mono text-xs rounded-[2px] bg-th-surface border border-th-border focus:border-th-accent focus:outline-none px-2 py-1 text-th-text" />
+                                <span class="font-mono text-xs text-th-dim">g</span>
+                                <span id="w-status-{{ p.id }}" class="w-6 text-left font-mono text-[10px]"></span>
+                            </div>
+                        </td>
+                        <td class="px-4 py-1.5 text-right">
+                            <button
+                                hx-post="/parts/{{ p.id }}/toggle-owned"
+                                hx-swap="outerHTML"
+                                class="px-2.5 py-1 rounded-[2px] border text-xs font-medium transition cursor-pointer min-w-[68px] {% if p.owned %}bg-th-accent hover:bg-th-accent-hover text-th-accent-fg border-th-accent font-semibold{% else %}bg-th-surface hover:bg-th-surface3 text-th-muted border-th-border{% endif %}">
+                                {% if p.owned %}Elimde{% else %}Yok{% endif %}
+                            </button>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="4" class="px-4 py-6 text-center text-sm text-th-muted">Eşleşen parça bulunamadı.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
-    </div>
+    </section>
 </div>
 {% endblock %}

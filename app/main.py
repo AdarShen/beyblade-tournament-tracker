@@ -117,10 +117,10 @@ def redirect_with_error(tournament_id: int, message: str) -> RedirectResponse:
 
 def format_diff_badge(diff: int) -> str:
     if diff > 0:
-        return f'<span class="font-bold text-emerald-400">+{diff}</span>'
+        return f'<span class="font-mono font-semibold text-th-pos">+{diff}</span>'
     if diff < 0:
-        return f'<span class="font-bold text-rose-400">{diff}</span>'
-    return '<span class="font-semibold text-slate-400">0</span>'
+        return f'<span class="font-mono font-semibold text-th-neg">{diff}</span>'
+    return '<span class="font-mono text-th-dim">0</span>'
 
 
 def compute_combo_weight(combo: DeckCombo) -> dict:
@@ -444,9 +444,9 @@ def toggle_round_result(tournament_id: int, round_id: int, db: Session = Depends
     losses = sum(1 for item in rounds if not item.is_win)
 
     btn_class = (
-        "bg-emerald-600 hover:bg-emerald-500 text-white"
+        "bg-th-win hover:bg-th-win-hover text-white"
         if r.is_win
-        else "bg-rose-600 hover:bg-rose-500 text-white"
+        else "bg-th-loss hover:bg-th-loss-hover text-white"
     )
     status_badge = "G" if r.is_win else "M"
     safe_label = html.escape(r.label)
@@ -462,14 +462,14 @@ def toggle_round_result(tournament_id: int, round_id: int, db: Session = Depends
             hx-post="/tournaments/{tournament_id}/rounds/{r.id}/toggle"
             hx-swap="outerHTML"
             title="Galibiyet / Mağlubiyet değiştirmek için tıkla"
-            class="w-full px-2 py-1.5 rounded font-semibold text-xs transition cursor-pointer {btn_class}">
+            class="w-full px-2 py-1.5 rounded-[2px] font-medium text-xs transition cursor-pointer {btn_class}">
             <div class="flex items-center justify-center gap-1">
                 <span>{safe_label}</span>
                 <span class="px-1 rounded bg-black/25 text-[10px]">{status_badge}</span>
             </div>
             {opp_html}
         </button>
-        <span id="wl-record" hx-swap-oob="true" class="font-bold text-slate-100">{wins}G - {losses}M</span>
+        <span id="wl-record" hx-swap-oob="true" class="font-mono font-semibold text-th-text">{wins}G - {losses}M</span>
         """
     )
 
@@ -646,10 +646,10 @@ def toggle_part_owned(part_id: int, db: Session = Depends(get_db)):
     total_owned = db.execute(select(func.count(Part.id)).where(Part.owned.is_(True))).scalar_one()
 
     if part.owned:
-        btn_cls = "bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500"
-        btn_txt = "✓ Elimde"
+        btn_cls = "bg-th-accent hover:bg-th-accent-hover text-th-accent-fg border-th-accent font-semibold"
+        btn_txt = "Elimde"
     else:
-        btn_cls = "bg-slate-950 hover:bg-slate-800 text-slate-400 border-slate-700"
+        btn_cls = "bg-th-surface hover:bg-th-surface3 text-th-muted border-th-border"
         btn_txt = "Yok"
 
     return HTMLResponse(
@@ -657,7 +657,7 @@ def toggle_part_owned(part_id: int, db: Session = Depends(get_db)):
         <button
             hx-post="/parts/{part.id}/toggle-owned"
             hx-swap="outerHTML"
-            class="px-2.5 py-1 rounded-md border text-xs font-semibold transition cursor-pointer min-w-[78px] {btn_cls}">
+            class="px-2.5 py-1 rounded-[2px] border text-xs font-medium transition cursor-pointer min-w-[68px] {btn_cls}">
             {btn_txt}
         </button>
         <span id="owned-total-badge" hx-swap-oob="true">{total_owned}</span>
@@ -682,12 +682,12 @@ def update_part_weight(part_id: int, weight_g: str = Form(""), db: Session = Dep
             part.weight_g = round(val, 2)
         except ValueError:
             return HTMLResponse(
-                f'<span id="w-status-{part.id}" hx-swap-oob="true" class="text-[11px] text-rose-400">Hata</span>'
+                f'<span id="w-status-{part.id}" hx-swap-oob="true" class="font-mono text-[10px] text-th-neg">ERR</span>'
             )
 
     db.commit()
     return HTMLResponse(
-        f'<span id="w-status-{part.id}" hx-swap-oob="true" class="text-[11px] text-emerald-400">✓</span>'
+        f'<span id="w-status-{part.id}" hx-swap-oob="true" class="font-mono text-[10px] text-th-pos">OK</span>'
     )
 
 

@@ -1,124 +1,130 @@
 {% extends "base.html" %}
-{% block title %}{{ tournament.name }} | Beyblade X Tracker{% endblock %}
+{% block title %}{{ tournament.name }} | BX // LEDGER{% endblock %}
 
 {% block content %}
-<div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+<!-- Üst Başlık -->
+<div class="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 mb-5 border-b border-th-border">
     <div>
-        <div class="flex items-center gap-3">
-            <h1 class="text-2xl font-bold text-white">{{ tournament.name }}</h1>
-            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-600/25 text-indigo-300 border border-indigo-500/40">
+        <div class="flex flex-wrap items-center gap-2.5">
+            <h1 class="text-xl font-bold tracking-tight text-th-text">{{ tournament.name }}</h1>
+            <span class="font-mono text-[11px] uppercase px-1.5 py-0.5 border border-th-border bg-th-surface text-th-text rounded-[2px]">
                 {{ tournament.format_type }}
             </span>
-        </div>
-        <div class="text-sm text-slate-400 mt-1 flex items-center gap-3">
-            <span>{{ tournament.event_date.strftime('%d.%m.%Y') }}</span>
-            <span>•</span>
-            <span>Skor: <span id="wl-record" class="font-bold text-slate-100">{{ wins }}G - {{ losses }}M</span></span>
             {% if tournament.placement %}
-            <span>•</span>
-            <span class="text-amber-400 font-semibold">{{ tournament.placement }}</span>
+            <span class="font-mono text-[11px] px-1.5 py-0.5 bg-th-accent text-th-accent-fg font-semibold rounded-[2px]">
+                {{ tournament.placement }}
+            </span>
             {% endif %}
         </div>
+        <div class="text-xs text-th-muted mt-1.5 flex items-center gap-3 font-mono">
+            <span>{{ tournament.event_date.strftime('%d.%m.%Y') }}</span>
+            <span>/</span>
+            <span>Skor: <span id="wl-record" class="font-semibold text-th-text">{{ wins }}G - {{ losses }}M</span></span>
+        </div>
     </div>
-    <div class="flex items-center gap-2">
-        <a href="/analytics?tournament_id={{ tournament.id }}" class="px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white text-xs font-semibold transition">
+    <div class="flex items-center gap-2 text-xs">
+        <a href="/analytics?tournament_id={{ tournament.id }}"
+           class="px-3 py-1.5 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 text-th-text font-medium transition">
             Turnuva Analitiği
         </a>
-        <a href="/" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200">
-            ← Tüm Turnuvalar
+        <a href="/"
+           class="px-3 py-1.5 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 text-th-text font-medium transition">
+            Turnuvalar
         </a>
         <form action="/tournaments/{{ tournament.id }}/delete" method="post"
               onsubmit="return confirm('Bu turnuvayı ve tüm skorlarını silmek istediğine emin misin?');">
-            <button type="submit" class="px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-800 text-rose-300 hover:text-white text-xs font-medium border border-rose-800/60 transition">
-                Turnuvayı Sil
+            <button type="submit"
+                class="px-3 py-1.5 rounded-[2px] border border-th-neg-border bg-th-surface hover:bg-th-loss text-th-neg hover:text-white font-medium transition cursor-pointer">
+                Sil
             </button>
         </form>
     </div>
 </div>
 
 {% if error %}
-<div class="mb-5 p-3 rounded-lg bg-rose-950/70 border border-rose-700 text-rose-200 text-sm flex items-center justify-between">
+<div class="mb-5 px-3.5 py-2.5 rounded-[2px] bg-th-neg-bg border border-th-neg-border text-th-neg text-sm flex items-center justify-between">
     <span>{{ error }}</span>
-    <a href="/parts" class="underline font-semibold text-rose-100">Parça Kataloğuna Git →</a>
+    <a href="/parts" class="underline font-medium text-th-neg">Envantere Git</a>
 </div>
 {% endif %}
 
-<div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden mb-6">
-    <div class="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="font-bold text-white text-sm">Turnuva Skor Matrisi</h2>
-        <span class="text-xs text-slate-400">Tur başlığına tıkla: Yeşil (G) / Kırmızı (M) • Puanlar otomatik kaydedilir</span>
+<!-- SKOR MATRİSİ -->
+<section class="bg-th-surface border border-th-border rounded-[3px] mb-6">
+    <div class="px-4 py-2 border-b border-th-border2 flex flex-wrap items-center justify-between gap-2 bg-th-surface2">
+        <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Skor Matrisi</h2>
+        <span class="text-[11px] text-th-muted">Tur başlığına tıkla: G / M değiştir — hücreler otomatik kaydedilir</span>
     </div>
 
     {% if tournament.combos %}
     <div class="overflow-x-auto">
-        <table class="w-full text-sm border-collapse">
+        <table class="w-full text-sm border-collapse tabular">
             <thead>
-                <tr class="border-b border-slate-800 bg-slate-950/60">
-                    <th rowspan="2" class="sticky left-0 z-20 bg-slate-900 border-r border-slate-800 px-4 py-3 text-left text-xs uppercase tracking-wider text-slate-400 min-w-[235px]">
+                <tr class="border-b border-th-border bg-th-surface2">
+                    <th rowspan="2" class="sticky left-0 z-20 bg-th-surface2 border-r border-th-border px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider text-th-muted min-w-[220px]">
                         Kombolar
                     </th>
                     {% for r in tournament.rounds %}
-                    <th colspan="2" class="border-r border-slate-800 px-2 py-2 text-center min-w-[130px]">
+                    <th colspan="2" class="border-r border-th-border px-1.5 py-1.5 text-center min-w-[122px]">
                         <div class="flex items-center gap-1">
                             <button
                                 hx-post="/tournaments/{{ tournament.id }}/rounds/{{ r.id }}/toggle"
                                 hx-swap="outerHTML"
-                                title="Galibiyet / Mağlubiyet değiştirmek için tıkla"
-                                class="w-full px-2 py-1.5 rounded font-semibold text-xs transition cursor-pointer {% if r.is_win %}bg-emerald-600 hover:bg-emerald-500 text-white{% else %}bg-rose-600 hover:bg-rose-500 text-white{% endif %}">
-                                <div class="flex items-center justify-center gap-1">
+                                title="Galibiyet / Mağlubiyet değiştir"
+                                class="w-full px-2 py-1.5 rounded-[2px] font-medium text-xs transition cursor-pointer {% if r.is_win %}bg-th-win hover:bg-th-win-hover text-white{% else %}bg-th-loss hover:bg-th-loss-hover text-white{% endif %}">
+                                <div class="flex items-center justify-center gap-1.5">
                                     <span>{{ r.label }}</span>
-                                    <span class="px-1 rounded bg-black/25 text-[10px]">{% if r.is_win %}G{% else %}M{% endif %}</span>
+                                    <span class="font-mono text-[10px] opacity-80">{% if r.is_win %}G{% else %}M{% endif %}</span>
                                 </div>
                                 {% if r.opponent %}
-                                <div class="text-[10px] opacity-85 font-normal truncate max-w-[110px]">{{ r.opponent }}</div>
+                                <div class="text-[10px] opacity-85 font-normal truncate max-w-[104px] mt-0.5">{{ r.opponent }}</div>
                                 {% endif %}
                             </button>
                             <form action="/tournaments/{{ tournament.id }}/rounds/{{ r.id }}/delete" method="post"
                                   onsubmit="return confirm('{{ r.label }} turunu silmek istiyor musun?');">
-                                <button type="submit" title="Turu sil" class="text-slate-500 hover:text-rose-400 text-xs px-1">×</button>
+                                <button type="submit" title="Turu sil" class="text-th-dim hover:text-th-neg text-xs px-0.5 cursor-pointer">×</button>
                             </form>
                         </div>
                     </th>
                     {% endfor %}
-                    <th rowspan="2" class="px-3 py-2 text-center text-xs uppercase text-slate-300 bg-slate-900/90 border-l border-slate-700 min-w-[85px]">
-                        Total<br>Taken
+                    <th rowspan="2" class="px-3 py-2 text-center font-mono text-[11px] uppercase text-th-text bg-th-surface3 border-l border-th-border min-w-[74px]">
+                        Taken
                     </th>
-                    <th rowspan="2" class="px-3 py-2 text-center text-xs uppercase text-slate-300 bg-slate-900/90 min-w-[85px]">
-                        Total<br>Given
+                    <th rowspan="2" class="px-3 py-2 text-center font-mono text-[11px] uppercase text-th-text bg-th-surface3 border-l border-th-border2 min-w-[74px]">
+                        Given
                     </th>
-                    <th rowspan="2" class="px-3 py-2 text-center text-xs uppercase text-slate-300 bg-slate-900/90 min-w-[75px]">
+                    <th rowspan="2" class="px-3 py-2 text-center font-mono text-[11px] uppercase text-th-text bg-th-surface3 border-l border-th-border2 min-w-[68px]">
                         Diff
                     </th>
                 </tr>
-                <tr class="border-b border-slate-800 bg-slate-950/40 text-[11px] text-slate-400">
+                <tr class="border-b border-th-border bg-th-surface2 font-mono text-[10px] uppercase text-th-muted">
                     {% for r in tournament.rounds %}
-                    <th class="px-1 py-1.5 text-center border-r border-slate-800/60">Taken</th>
-                    <th class="px-1 py-1.5 text-center border-r border-slate-800">Given</th>
+                    <th class="px-1 py-1 text-center border-r border-th-border2 font-medium">Taken</th>
+                    <th class="px-1 py-1 text-center border-r border-th-border font-medium">Given</th>
                     {% endfor %}
                 </tr>
             </thead>
-            <tbody class="divide-y divide-slate-800">
+            <tbody class="divide-y divide-th-border2">
                 {% for combo in tournament.combos %}
                 {% set ctot = combo_totals[combo.id] %}
                 {% set cw = combo_weights[combo.id] %}
-                <tr class="hover:bg-slate-800/30">
-                    <td class="sticky left-0 z-10 bg-slate-900 border-r border-slate-800 px-4 py-2.5">
+                <tr class="hover:bg-th-hover">
+                    <td class="sticky left-0 z-10 bg-th-surface border-r border-th-border px-3 py-2">
                         <div class="flex items-center justify-between gap-2">
                             <div>
-                                <div class="font-semibold text-white">{{ combo.display_name }}</div>
-                                <div class="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5">
+                                <div class="font-semibold text-th-text leading-tight">{{ combo.display_name }}</div>
+                                <div class="font-mono text-[11px] text-th-muted flex items-center gap-2 mt-0.5">
                                     <span>{{ combo.line_type.replace('_', '/') }}</span>
                                     {% if cw.total is not none %}
-                                    <span class="px-1.5 py-0.2 rounded {% if cw.complete %}bg-slate-800 text-emerald-300{% else %}bg-slate-800/70 text-amber-300{% endif %}"
+                                    <span class="{% if cw.complete %}text-th-text{% else %}text-th-warn{% endif %}"
                                           title="{{ cw.known }}/{{ cw.total_parts }} parçanın ağırlığı kayıtlı">
-                                        {% if not cw.complete %}~{% endif %}{{ '%.2f'|format(cw.total) }} g
+                                        {% if not cw.complete %}~{% endif %}{{ '%.2f'|format(cw.total) }}g
                                     </span>
                                     {% endif %}
                                 </div>
                             </div>
                             <form action="/tournaments/{{ tournament.id }}/combos/{{ combo.id }}/delete" method="post"
                                   onsubmit="return confirm('Komboyu desteden silmek istiyor musun?');">
-                                <button type="submit" title="Komboyu sil" class="text-slate-600 hover:text-rose-400 text-sm px-1">×</button>
+                                <button type="submit" title="Komboyu sil" class="text-th-dim hover:text-th-neg text-sm px-1 cursor-pointer">×</button>
                             </form>
                         </div>
                     </td>
@@ -127,38 +133,38 @@
                     {% set sc = score_map.get((r.id, combo.id)) %}
                     {% set t_val = sc.taken if sc else 0 %}
                     {% set g_val = sc.given if sc else 0 %}
-                    <td class="p-1.5 text-center border-r border-slate-800/50">
+                    <td class="p-1 text-center border-r border-th-border2">
                         <input type="number" min="0" name="value" value="{{ t_val }}"
                             hx-post="/tournaments/{{ tournament.id }}/scores"
                             hx-vals='{"round_id": {{ r.id }}, "combo_id": {{ combo.id }}, "field": "taken"}'
                             hx-trigger="change, keyup changed delay:300ms"
                             hx-swap="none"
-                            class="w-14 text-center rounded bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:outline-none py-1 text-sm text-emerald-300 font-semibold" />
+                            class="w-12 text-center font-mono text-sm font-medium text-th-pos bg-transparent border border-transparent hover:border-th-border focus:bg-th-bg focus:border-th-accent focus:outline-none rounded-[2px] py-1" />
                     </td>
-                    <td class="p-1.5 text-center border-r border-slate-800">
+                    <td class="p-1 text-center border-r border-th-border">
                         <input type="number" min="0" name="value" value="{{ g_val }}"
                             hx-post="/tournaments/{{ tournament.id }}/scores"
                             hx-vals='{"round_id": {{ r.id }}, "combo_id": {{ combo.id }}, "field": "given"}'
                             hx-trigger="change, keyup changed delay:300ms"
                             hx-swap="none"
-                            class="w-14 text-center rounded bg-slate-950 border border-slate-700 focus:border-rose-500 focus:outline-none py-1 text-sm text-rose-300 font-semibold" />
+                            class="w-12 text-center font-mono text-sm font-medium text-th-neg bg-transparent border border-transparent hover:border-th-border focus:bg-th-bg focus:border-th-accent focus:outline-none rounded-[2px] py-1" />
                     </td>
                     {% endfor %}
 
-                    <td class="px-3 py-2 text-center font-bold text-slate-100 border-l border-slate-700 bg-slate-950/30">
+                    <td class="px-3 py-2 text-center font-mono font-semibold text-th-text border-l border-th-border bg-th-surface2">
                         <span id="combo-{{ combo.id }}-taken">{{ ctot.taken }}</span>
                     </td>
-                    <td class="px-3 py-2 text-center font-bold text-slate-100 bg-slate-950/30">
+                    <td class="px-3 py-2 text-center font-mono font-semibold text-th-text border-l border-th-border2 bg-th-surface2">
                         <span id="combo-{{ combo.id }}-given">{{ ctot.given }}</span>
                     </td>
-                    <td class="px-3 py-2 text-center bg-slate-950/30">
+                    <td class="px-3 py-2 text-center border-l border-th-border2 bg-th-surface2">
                         <span id="combo-{{ combo.id }}-diff">
                             {% if ctot.diff > 0 %}
-                                <span class="font-bold text-emerald-400">+{{ ctot.diff }}</span>
+                                <span class="font-mono font-semibold text-th-pos">+{{ ctot.diff }}</span>
                             {% elif ctot.diff < 0 %}
-                                <span class="font-bold text-rose-400">{{ ctot.diff }}</span>
+                                <span class="font-mono font-semibold text-th-neg">{{ ctot.diff }}</span>
                             {% else %}
-                                <span class="font-semibold text-slate-400">0</span>
+                                <span class="font-mono text-th-dim">0</span>
                             {% endif %}
                         </span>
                     </td>
@@ -166,33 +172,33 @@
                 {% endfor %}
             </tbody>
             <tfoot>
-                <tr class="border-t-2 border-slate-700 bg-slate-950/80 text-xs font-bold">
-                    <td class="sticky left-0 z-10 bg-slate-950 border-r border-slate-800 px-4 py-2.5 text-slate-400 uppercase">
+                <tr class="border-t-2 border-th-border bg-th-surface3 font-mono text-xs font-semibold">
+                    <td class="sticky left-0 z-10 bg-th-surface3 border-r border-th-border px-3 py-2 text-th-muted uppercase">
                         Tur Toplamı
                     </td>
                     {% for r in tournament.rounds %}
                     {% set rtot = round_totals[r.id] %}
-                    <td class="px-2 py-2 text-center text-emerald-400 border-r border-slate-800/50">
+                    <td class="px-2 py-2 text-center text-th-pos border-r border-th-border2">
                         <span id="round-{{ r.id }}-taken">{{ rtot.taken }}</span>
                     </td>
-                    <td class="px-2 py-2 text-center text-rose-400 border-r border-slate-800">
+                    <td class="px-2 py-2 text-center text-th-neg border-r border-th-border">
                         <span id="round-{{ r.id }}-given">{{ rtot.given }}</span>
                     </td>
                     {% endfor %}
-                    <td class="px-3 py-2 text-center text-white border-l border-slate-700">
+                    <td class="px-3 py-2 text-center text-th-text border-l border-th-border">
                         <span id="grand-taken">{{ grand_taken }}</span>
                     </td>
-                    <td class="px-3 py-2 text-center text-white">
+                    <td class="px-3 py-2 text-center text-th-text border-l border-th-border2">
                         <span id="grand-given">{{ grand_given }}</span>
                     </td>
-                    <td class="px-3 py-2 text-center">
+                    <td class="px-3 py-2 text-center border-l border-th-border2">
                         <span id="grand-diff">
                             {% if grand_diff > 0 %}
-                                <span class="font-bold text-emerald-400">+{{ grand_diff }}</span>
+                                <span class="font-mono font-semibold text-th-pos">+{{ grand_diff }}</span>
                             {% elif grand_diff < 0 %}
-                                <span class="font-bold text-rose-400">{{ grand_diff }}</span>
+                                <span class="font-mono font-semibold text-th-neg">{{ grand_diff }}</span>
                             {% else %}
-                                <span class="font-semibold text-slate-400">0</span>
+                                <span class="font-mono text-th-dim">0</span>
                             {% endif %}
                         </span>
                     </td>
@@ -201,94 +207,94 @@
         </table>
     </div>
     {% else %}
-    <div class="p-8 text-center text-slate-400 text-sm">
-        Henüz destene kombo eklemedin. Aşağıdaki <strong>Parça Veritabanından Kombo Ekle</strong> formundan ilk kombonu seç.
+    <div class="p-6 text-sm text-th-muted">
+        Destede henüz kombo yok. Aşağıdaki formdan parça veritabanını kullanarak ilk komboyu ekle.
     </div>
     {% endif %}
-</div>
+</section>
 
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    <!-- Parça Veritabanından Kombo Ekle + Envanter Filtresi + Canlı Ağırlık -->
-    <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-5">
-        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <h3 class="font-bold text-white">Parça Veritabanından Kombo Ekle</h3>
+<!-- ALT KONTROLLER -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <!-- Kombo Ekle -->
+    <section class="lg:col-span-8 bg-th-surface border border-th-border rounded-[3px]">
+        <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex flex-wrap items-center justify-between gap-3">
+            <h3 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Kombo Ekle</h3>
             <div class="flex flex-wrap items-center gap-3">
-                <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none bg-slate-950 border border-slate-800 px-2.5 py-1.5 rounded-lg">
+                <label class="flex items-center gap-1.5 text-xs text-th-text cursor-pointer select-none">
                     <input type="checkbox" id="only-owned-toggle" onchange="refreshDatalists()"
-                        class="rounded border-slate-600 bg-slate-900 text-emerald-500" />
-                    <span>Sadece Elimdekiler ({{ owned_count }})</span>
+                        class="accent-th-accent" />
+                    <span>Sadece elimdekiler ({{ owned_count }})</span>
                 </label>
-                <div class="inline-flex rounded-lg bg-slate-950 p-1 border border-slate-800 text-xs">
+                <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-xs font-mono">
                     <button type="button" id="btn-bx" onclick="setComboLine('BX_UX')"
-                        class="px-3 py-1 rounded-md font-semibold bg-indigo-600 text-white transition">BX / UX</button>
+                        class="px-2.5 py-1 bg-th-accent text-th-accent-fg font-semibold cursor-pointer">BX/UX</button>
                     <button type="button" id="btn-cx" onclick="setComboLine('CX')"
-                        class="px-3 py-1 rounded-md font-semibold text-slate-400 hover:text-white transition">CX</button>
+                        class="px-2.5 py-1 bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer">CX</button>
                 </div>
             </div>
         </div>
 
-        <form action="/tournaments/{{ tournament.id }}/combos" method="post" class="space-y-4">
+        <form action="/tournaments/{{ tournament.id }}/combos" method="post" class="p-4 space-y-3">
             <input type="hidden" name="line_type" id="line_type_input" value="BX_UX" />
 
             <div id="bx-fields" class="grid grid-cols-1 gap-3">
                 <div>
-                    <label class="block text-xs text-slate-400 mb-1">Blade *</label>
-                    <input list="list-blade" name="blade_name" id="input-blade" placeholder="Örn: Wizard Rod"
+                    <label class="block text-xs font-medium text-th-muted mb-1">Blade *</label>
+                    <input list="list-blade" name="blade_name" id="input-blade" placeholder="Wizard Rod"
                         oninput="updateLiveWeight()"
-                        class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none" />
+                        class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
             </div>
 
             <div id="cx-fields" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
-                    <label class="block text-xs text-slate-400 mb-1">Lock Chip *</label>
-                    <input list="list-lock_chip" name="lock_chip_name" id="input-lock_chip" placeholder="Örn: Valkyrie"
+                    <label class="block text-xs font-medium text-th-muted mb-1">Lock Chip *</label>
+                    <input list="list-lock_chip" name="lock_chip_name" id="input-lock_chip" placeholder="Valkyrie"
                         oninput="updateLiveWeight()"
-                        class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none" />
+                        class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
                 <div>
-                    <label class="block text-xs text-slate-400 mb-1">Main Blade *</label>
-                    <input list="list-main_blade" name="main_blade_name" id="input-main_blade" placeholder="Örn: Volt"
+                    <label class="block text-xs font-medium text-th-muted mb-1">Main Blade *</label>
+                    <input list="list-main_blade" name="main_blade_name" id="input-main_blade" placeholder="Volt"
                         oninput="updateLiveWeight()"
-                        class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none" />
+                        class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
                 <div>
-                    <label class="block text-xs text-slate-400 mb-1">Over Blade (Ops.)</label>
+                    <label class="block text-xs font-medium text-th-muted mb-1">Over Blade (ops.)</label>
                     <input list="list-over_blade" name="over_blade_name" id="input-over_blade" placeholder="Varsa seç"
                         oninput="updateLiveWeight()"
-                        class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none" />
+                        class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
                 <div>
-                    <label class="block text-xs text-slate-400 mb-1">Assist Blade *</label>
-                    <input list="list-assist_blade" name="assist_blade_name" id="input-assist_blade" placeholder="Örn: Slash"
+                    <label class="block text-xs font-medium text-th-muted mb-1">Assist Blade *</label>
+                    <input list="list-assist_blade" name="assist_blade_name" id="input-assist_blade" placeholder="Slash"
                         oninput="updateLiveWeight()"
-                        class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none" />
+                        class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                    <label class="block text-xs text-slate-400 mb-1">Ratchet <span class="text-slate-500">(Entegre bitse boş bırak)</span></label>
-                    <input list="list-ratchet" name="ratchet_name" id="input-ratchet" placeholder="Örn: 9-60"
+                    <label class="block text-xs font-medium text-th-muted mb-1">Ratchet <span class="text-th-dim font-normal">(entegre bitse boş)</span></label>
+                    <input list="list-ratchet" name="ratchet_name" id="input-ratchet" placeholder="9-60"
                         oninput="updateLiveWeight()"
-                        class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none" />
+                        class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
                 <div>
-                    <label class="block text-xs text-slate-400 mb-1">Bit *</label>
-                    <input list="list-bit" name="bit_name" id="input-bit" required placeholder="Örn: Rush, Ball, Free Ball"
+                    <label class="block text-xs font-medium text-th-muted mb-1">Bit *</label>
+                    <input list="list-bit" name="bit_name" id="input-bit" required placeholder="Rush, Ball, Free Ball"
                         oninput="updateLiveWeight()"
-                        class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none" />
+                        class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
             </div>
 
-            <!-- Canlı Toplam Ağırlık Barı -->
-            <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-th-border2">
                 <button type="submit"
-                    class="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition">
-                    + Desteye Kombo Ekle
+                    class="px-4 py-1.5 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold font-medium text-sm transition cursor-pointer">
+                    Desteye Ekle
                 </button>
-                <div id="live-weight-box" class="text-xs px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-400">
-                    Canlı Ağırlık: <span class="font-bold text-slate-300">—</span>
+                <div id="live-weight-box" class="font-mono text-xs text-th-muted">
+                    Ağırlık: <span class="text-th-text font-semibold">—</span>
                 </div>
             </div>
         </form>
@@ -300,53 +306,57 @@
         <datalist id="list-assist_blade"></datalist>
         <datalist id="list-ratchet"></datalist>
         <datalist id="list-bit"></datalist>
-    </div>
+    </section>
 
-    <!-- Yeni Tur Ekle -->
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-        <h3 class="font-bold text-white mb-3">Yeni Tur Ekle</h3>
-        <div class="flex flex-wrap gap-1.5 mb-3">
-            {% for preset in ['Swiss ' ~ next_swiss, 'Son 16', 'Çeyrek Final', 'Yarı Final', 'Final'] %}
-            <button type="button" onclick="document.getElementById('round-label-input').value='{{ preset }}'"
-                class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 transition">
-                {{ preset }}
-            </button>
-            {% endfor %}
+    <!-- Tur Ekle -->
+    <section class="lg:col-span-4 bg-th-surface border border-th-border rounded-[3px]">
+        <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2">
+            <h3 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Tur Ekle</h3>
         </div>
-        <form action="/tournaments/{{ tournament.id }}/rounds" method="post" class="space-y-3">
-            <div>
-                <label class="block text-xs text-slate-400 mb-1">Tur Adı</label>
-                <input type="text" id="round-label-input" name="label" value="Swiss {{ next_swiss }}" required
-                    class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none" />
+        <div class="p-4">
+            <div class="flex flex-wrap gap-1 mb-3">
+                {% for preset in ['Swiss ' ~ next_swiss, 'Son 16', 'Çeyrek Final', 'Yarı Final', 'Final'] %}
+                <button type="button" onclick="document.getElementById('round-label-input').value='{{ preset }}'"
+                    class="px-2 py-0.5 rounded-[2px] border border-th-border bg-th-surface2 hover:bg-th-surface3 text-[11px] font-mono text-th-text cursor-pointer">
+                    {{ preset }}
+                </button>
+                {% endfor %}
             </div>
-            <div>
-                <label class="block text-xs text-slate-400 mb-1">Rakip (Opsiyonel)</label>
-                <input type="text" name="opponent" placeholder="Rakip adı / not"
-                    class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none" />
-            </div>
-            <div>
-                <label class="block text-xs text-slate-400 mb-1">Sonuç</label>
-                <div class="grid grid-cols-2 gap-2">
-                    <label class="cursor-pointer">
-                        <input type="radio" name="result" value="win" checked class="peer hidden" />
-                        <div class="text-center py-2 rounded-lg border border-slate-700 text-xs font-semibold text-slate-300 peer-checked:bg-emerald-600 peer-checked:border-emerald-500 peer-checked:text-white transition">
-                            Galibiyet
-                        </div>
-                    </label>
-                    <label class="cursor-pointer">
-                        <input type="radio" name="result" value="loss" class="peer hidden" />
-                        <div class="text-center py-2 rounded-lg border border-slate-700 text-xs font-semibold text-slate-300 peer-checked:bg-rose-600 peer-checked:border-rose-500 peer-checked:text-white transition">
-                            Mağlubiyet
-                        </div>
-                    </label>
+            <form action="/tournaments/{{ tournament.id }}/rounds" method="post" class="space-y-3">
+                <div>
+                    <label class="block text-xs font-medium text-th-muted mb-1">Tur Adı</label>
+                    <input type="text" id="round-label-input" name="label" value="Swiss {{ next_swiss }}" required
+                        class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
-            </div>
-            <button type="submit"
-                class="w-full py-2 rounded-lg bg-slate-800 hover:bg-indigo-600 text-white font-semibold text-sm transition">
-                + Tur Sütunu Ekle
-            </button>
-        </form>
-    </div>
+                <div>
+                    <label class="block text-xs font-medium text-th-muted mb-1">Rakip (opsiyonel)</label>
+                    <input type="text" name="opponent" placeholder="Rakip adı"
+                        class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-th-muted mb-1">Sonuç</label>
+                    <div class="grid grid-cols-2 border border-th-border rounded-[2px] overflow-hidden">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="result" value="win" checked class="peer hidden" />
+                            <div class="text-center py-1.5 text-xs font-medium text-th-muted bg-th-surface peer-checked:bg-th-win peer-checked:text-white transition">
+                                Galibiyet
+                            </div>
+                        </label>
+                        <label class="cursor-pointer border-l border-th-border">
+                            <input type="radio" name="result" value="loss" class="peer hidden" />
+                            <div class="text-center py-1.5 text-xs font-medium text-th-muted bg-th-surface peer-checked:bg-th-loss peer-checked:text-white transition">
+                                Mağlubiyet
+                            </div>
+                        </label>
+                    </div>
+                </div>
+                <button type="submit"
+                    class="w-full py-1.5 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold font-medium text-sm transition cursor-pointer">
+                    Tur Sütunu Ekle
+                </button>
+            </form>
+        </div>
+    </section>
 </div>
 
 <script>
@@ -369,13 +379,13 @@ function setComboLine(line) {
     if (line === 'CX') {
         bx.classList.add('hidden');
         cx.classList.remove('hidden');
-        btnCx.className = 'px-3 py-1 rounded-md font-semibold bg-indigo-600 text-white transition';
-        btnBx.className = 'px-3 py-1 rounded-md font-semibold text-slate-400 hover:text-white transition';
+        btnCx.className = 'px-2.5 py-1 bg-th-accent text-th-accent-fg font-semibold cursor-pointer';
+        btnBx.className = 'px-2.5 py-1 bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer';
     } else {
         cx.classList.add('hidden');
         bx.classList.remove('hidden');
-        btnBx.className = 'px-3 py-1 rounded-md font-semibold bg-indigo-600 text-white transition';
-        btnCx.className = 'px-3 py-1 rounded-md font-semibold text-slate-400 hover:text-white transition';
+        btnBx.className = 'px-2.5 py-1 bg-th-accent text-th-accent-fg font-semibold cursor-pointer';
+        btnCx.className = 'px-2.5 py-1 bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer';
     }
     updateLiveWeight();
 }
@@ -445,15 +455,15 @@ function updateLiveWeight() {
 
     const box = document.getElementById('live-weight-box');
     if (matchedCount === 0) {
-        box.innerHTML = 'Canlı Ağırlık: <span class="font-bold text-slate-300">—</span>';
+        box.innerHTML = 'Ağırlık: <span class="text-th-text font-semibold">—</span>';
         return;
     }
 
     const breakdownText = partsBreakdown.join(' + ');
     if (missingWeightCount === 0) {
-        box.innerHTML = `Toplam: <span class="font-bold text-emerald-400 text-sm">${sum.toFixed(2)} g</span> <span class="text-slate-500 ml-1">(${breakdownText})</span>`;
+        box.innerHTML = `Toplam: <span class="text-th-pos font-semibold">${sum.toFixed(2)} g</span> <span class="text-th-dim">(${breakdownText})</span>`;
     } else {
-        box.innerHTML = `Kısmi Toplam: <span class="font-bold text-amber-300 text-sm">~${sum.toFixed(2)} g</span> <span class="text-slate-500 ml-1">(${breakdownText})</span>`;
+        box.innerHTML = `Kısmi: <span class="text-th-warn font-semibold">~${sum.toFixed(2)} g</span> <span class="text-th-dim">(${breakdownText})</span>`;
     }
 }
 
