@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Turnuvalar | Beyblade X Tracker{% endblock %}
+
+{% block content %}
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <!-- Sol: Yeni Turnuva Formu -->
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 h-fit">
+        <div class="flex items-center justify-between mb-4">
+            <h2 class="text-lg font-bold text-white">Yeni Turnuva</h2>
+            <span class="text-xs px-2 py-1 rounded bg-slate-800 text-slate-300">{{ total_parts }} parça hazır</span>
+        </div>
+        <form action="/tournaments" method="post" class="space-y-3">
+            <div>
+                <label class="block text-xs text-slate-400 mb-1">Turnuva Adı</label>
+                <input type="text" name="name" required placeholder="Örn: Unique 28.11.2026"
+                    class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">Tarih</label>
+                    <input type="date" name="event_date" value="{{ today }}" required
+                        class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500" />
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">Format</label>
+                    <select name="format_type"
+                        class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500">
+                        <option value="3on3">3on3 Deck</option>
+                        <option value="1v1">1v1</option>
+                        <option value="Limited">Limited / Özel</option>
+                    </select>
+                </div>
+            </div>
+            <div>
+                <label class="block text-xs text-slate-400 mb-1">Derece (Opsiyonel)</label>
+                <input type="text" name="placement" placeholder="Örn: Top 8, 1. Lik"
+                    class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500" />
+            </div>
+            <button type="submit"
+                class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2 rounded-lg text-sm transition">
+                Turnuva Oluştur
+            </button>
+        </form>
+    </div>
+
+    <!-- Sağ: Kayıtlı Turnuvalar & Genel Kombo İstatistikleri -->
+    <div class="lg:col-span-2 space-y-6">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+            <h2 class="text-lg font-bold text-white mb-4">Kayıtlı Turnuvalar</h2>
+            {% if tournament_cards %}
+            <div class="space-y-3">
+                {% for item in tournament_cards %}
+                {% set t = item.tournament %}
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg bg-slate-950 border border-slate-800 hover:border-indigo-500/60 transition">
+                    <div>
+                        <a href="/tournaments/{{ t.id }}" class="text-base font-bold text-white hover:text-indigo-400">
+                            {{ t.name }}
+                        </a>
+                        <div class="text-xs text-slate-400 mt-1 flex flex-wrap gap-2">
+                            <span>{{ t.event_date.strftime('%d.%m.%Y') }}</span>
+                            <span>•</span>
+                            <span>{{ t.format_type }}</span>
+                            <span>•</span>
+                            <span>{{ t.combos|length }} Kombo</span>
+                            {% if t.placement %}
+                            <span>•</span>
+                            <span class="text-amber-400 font-semibold">{{ t.placement }}</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-4 text-sm">
+                        <div class="text-right">
+                            <div class="font-bold text-slate-200">{{ item.wins }}G - {{ item.losses }}M</div>
+                            <div class="text-xs text-slate-400">
+                                {{ item.taken }} / {{ item.given }}
+                                (<span class="{% if item.diff > 0 %}text-emerald-400{% elif item.diff < 0 %}text-rose-400{% else %}text-slate-400{% endif %} font-semibold">{% if item.diff > 0 %}+{% endif %}{{ item.diff }}</span>)
+                            </div>
+                        </div>
+                        <a href="/tournaments/{{ t.id }}" class="px-3 py-1.5 rounded-lg bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600 hover:text-white text-xs font-semibold transition">
+                            Aç
+                        </a>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-sm text-slate-400">Henüz kayıtlı turnuva yok. Sol taraftan ilk turnuvanı ekleyebilirsin.</p>
+            {% endif %}
+        </div>
+
+        {% if combo_stats %}
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+            <h2 class="text-lg font-bold text-white mb-3">Genel Kombo Performansı (Top 10)</h2>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm text-left">
+                    <thead class="text-xs text-slate-400 border-b border-slate-800">
+                        <tr>
+                            <th class="py-2 pr-3">Kombo</th>
+                            <th class="py-2 px-2 text-center">Turnuva</th>
+                            <th class="py-2 px-2 text-center">Taken</th>
+                            <th class="py-2 px-2 text-center">Given</th>
+                            <th class="py-2 pl-2 text-center">Diff</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-800/70">
+                        {% for row in combo_stats %}
+                        {% set diff = row.total_taken - row.total_given %}
+                        <tr>
+                            <td class="py-2 pr-3 font-medium text-slate-100">{{ row.display_name }}</td>
+                            <td class="py-2 px-2 text-center text-slate-400">{{ row.tournaments_used }}</td>
+                            <td class="py-2 px-2 text-center text-slate-200">{{ row.total_taken }}</td>
+                            <td class="py-2 px-2 text-center text-slate-200">{{ row.total_given }}</td>
+                            <td class="py-2 pl-2 text-center font-bold {% if diff > 0 %}text-emerald-400{% elif diff < 0 %}text-rose-400{% else %}text-slate-400{% endif %}">
+                                {% if diff > 0 %}+{% endif %}{{ diff }}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+{% block title %}Parça & Kombo Analitiği | Beyblade X Tracker{% endblock %}
+
+{% block content %}
+<div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+    <div>
+        <h1 class="text-2xl font-bold text-white">Parça & Kombo Analitiği</h1>
+        <p class="text-xs text-slate-400 mt-1">
+            Puan % = Alınan / (Alınan + Verilen) • Üstün Tur % = Kombonun Taken &gt; Given bitirdiği turların oranı
+        </p>
+    </div>
+
+    <form method="get" action="/analytics" class="flex items-center gap-2">
+        <input type="hidden" name="category" value="{{ selected_category }}" />
+        <select name="tournament_id" onchange="this.form.submit()"
+            class="rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white">
+            <option value="">Tüm Turnuvalar</option>
+            {% for t in all_tournaments %}
+            <option value="{{ t.id }}" {% if selected_tournament_id == t.id %}selected{% endif %}>
+                {{ t.name }} ({{ t.event_date.strftime('%d.%m.%Y') }})
+            </option>
+            {% endfor %}
+        </select>
+    </form>
+</div>
+
+<!-- Genel KPI Kartları -->
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div class="text-xs text-slate-400">Turnuva / Tur</div>
+        <div class="text-2xl font-bold text-white mt-1">{{ overall.tournaments }} <span class="text-sm font-normal text-slate-400">/ {{ overall.rounds }} Tur</span></div>
+    </div>
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div class="text-xs text-slate-400">Deste Galibiyet Oranı</div>
+        <div class="text-2xl font-bold text-emerald-400 mt-1">%{{ overall.win_rate }} <span class="text-xs font-normal text-slate-400">({{ overall.wins }}G-{{ overall.losses }}M)</span></div>
+    </div>
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div class="text-xs text-slate-400">Alınan / Verilen Puan</div>
+        <div class="text-2xl font-bold text-white mt-1">{{ overall.taken }} <span class="text-slate-500">/</span> {{ overall.given }}</div>
+    </div>
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div class="text-xs text-slate-400">Toplam Net Averaj (Diff)</div>
+        <div class="text-2xl font-bold mt-1 {% if overall.diff > 0 %}text-emerald-400{% elif overall.diff < 0 %}text-rose-400{% else %}text-slate-300{% endif %}">
+            {% if overall.diff > 0 %}+{% endif %}{{ overall.diff }}
+        </div>
+    </div>
+</div>
+
+<!-- Parça Bazlı Analitik -->
+<div class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-6">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h2 class="text-lg font-bold text-white">Parça Bazlı Performans</h2>
+        <div class="flex flex-wrap gap-1.5 text-xs">
+            {% set tabs = [('blade', 'Blade'), ('ratchet', 'Ratchet'), ('bit', 'Bit'), ('cx', 'CX Parçaları'), ('all', 'Tümü')] %}
+            {% for key, label in tabs %}
+            <a href="/analytics?category={{ key }}{% if selected_tournament_id %}&tournament_id={{ selected_tournament_id }}{% endif %}"
+               class="px-3 py-1.5 rounded-lg font-semibold transition {% if selected_category == key %}bg-indigo-600 text-white{% else %}bg-slate-950 border border-slate-800 text-slate-400 hover:text-white{% endif %}">
+                {{ label }}
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+
+    {% if part_stats %}
+    <div class="mb-6 bg-slate-950/60 border border-slate-800 rounded-lg p-4">
+        <canvas id="partsDiffChart" height="90"></canvas>
+    </div>
+
+    <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+            <thead class="text-xs text-slate-400 border-b border-slate-800">
+                <tr>
+                    <th class="py-2 pr-3">Parça</th>
+                    <th class="py-2 px-2">Kategori</th>
+                    <th class="py-2 px-2 text-center">Ağırlık</th>
+                    <th class="py-2 px-2 text-center">Aktif Tur</th>
+                    <th class="py-2 px-2 text-center">Taken</th>
+                    <th class="py-2 px-2 text-center">Given</th>
+                    <th class="py-2 px-2 text-center">Diff</th>
+                    <th class="py-2 px-2 text-center">Diff/Tur</th>
+                    <th class="py-2 px-2 text-center">Puan %</th>
+                    <th class="py-2 pl-2 text-center">Üstün Tur %</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/70">
+                {% for p in part_stats %}
+                <tr class="hover:bg-slate-800/30">
+                    <td class="py-2.5 pr-3 font-semibold text-white">
+                        {{ p.name }}
+                        {% if p.owned %}<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-emerald-600/20 text-emerald-300">Elimde</span>{% endif %}
+                    </td>
+                    <td class="py-2.5 px-2 text-xs text-slate-400">{{ p.category_label }}</td>
+                    <td class="py-2.5 px-2 text-center text-xs text-slate-300">
+                        {% if p.weight_g is not none %}{{ '%.2f'|format(p.weight_g) }} g{% else %}—{% endif %}
+                    </td>
+                    <td class="py-2.5 px-2 text-center text-slate-300">{{ p.active_rounds }}</td>
+                    <td class="py-2.5 px-2 text-center text-emerald-300 font-medium">{{ p.taken }}</td>
+                    <td class="py-2.5 px-2 text-center text-rose-300 font-medium">{{ p.given }}</td>
+                    <td class="py-2.5 px-2 text-center font-bold {% if p.diff > 0 %}text-emerald-400{% elif p.diff < 0 %}text-rose-400{% else %}text-slate-400{% endif %}">
+                        {% if p.diff > 0 %}+{% endif %}{{ p.diff }}
+                    </td>
+                    <td class="py-2.5 px-2 text-center text-xs {% if p.diff_per_round > 0 %}text-emerald-300{% elif p.diff_per_round < 0 %}text-rose-300{% else %}text-slate-400{% endif %}">
+                        {% if p.diff_per_round > 0 %}+{% endif %}{{ '%.2f'|format(p.diff_per_round) }}
+                    </td>
+                    <td class="py-2.5 px-2 text-center font-semibold text-slate-200">%{{ p.point_share }}</td>
+                    <td class="py-2.5 pl-2 text-center font-semibold text-indigo-300">%{{ p.win_rate }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="text-sm text-slate-400 py-4">Bu kategori için henüz kaydedilmiş maç skoru yok.</p>
+    {% endif %}
+</div>
+
+<!-- Tam Kombo Performansı -->
+<div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+    <h2 class="text-lg font-bold text-white mb-4">Tam Kombo Sıralaması</h2>
+    {% if combo_stats %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+            <thead class="text-xs text-slate-400 border-b border-slate-800">
+                <tr>
+                    <th class="py-2 pr-3">Kombo</th>
+                    <th class="py-2 px-2 text-center">Ağırlık</th>
+                    <th class="py-2 px-2 text-center">Turnuva</th>
+                    <th class="py-2 px-2 text-center">Aktif Tur</th>
+                    <th class="py-2 px-2 text-center">Taken</th>
+                    <th class="py-2 px-2 text-center">Given</th>
+                    <th class="py-2 px-2 text-center">Diff</th>
+                    <th class="py-2 px-2 text-center">Diff/Tur</th>
+                    <th class="py-2 px-2 text-center">Puan %</th>
+                    <th class="py-2 pl-2 text-center">Üstün Tur %</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/70">
+                {% for c in combo_stats %}
+                <tr class="hover:bg-slate-800/30">
+                    <td class="py-2.5 pr-3 font-semibold text-white">{{ c.name }}</td>
+                    <td class="py-2.5 px-2 text-center text-xs text-slate-300">
+                        {% if c.weight is not none %}{{ '%.2f'|format(c.weight) }} g{% else %}—{% endif %}
+                    </td>
+                    <td class="py-2.5 px-2 text-center text-slate-400">{{ c.tournaments_count }}</td>
+                    <td class="py-2.5 px-2 text-center text-slate-300">{{ c.active_rounds }}</td>
+                    <td class="py-2.5 px-2 text-center text-emerald-300 font-medium">{{ c.taken }}</td>
+                    <td class="py-2.5 px-2 text-center text-rose-300 font-medium">{{ c.given }}</td>
+                    <td class="py-2.5 px-2 text-center font-bold {% if c.diff > 0 %}text-emerald-400{% elif c.diff < 0 %}text-rose-400{% else %}text-slate-400{% endif %}">
+                        {% if c.diff > 0 %}+{% endif %}{{ c.diff }}
+                    </td>
+                    <td class="py-2.5 px-2 text-center text-xs {% if c.diff_per_round > 0 %}text-emerald-300{% elif c.diff_per_round < 0 %}text-rose-300{% else %}text-slate-400{% endif %}">
+                        {% if c.diff_per_round > 0 %}+{% endif %}{{ '%.2f'|format(c.diff_per_round) }}
+                    </td>
+                    <td class="py-2.5 px-2 text-center font-semibold text-slate-200">%{{ c.point_share }}</td>
+                    <td class="py-2.5 pl-2 text-center font-semibold text-indigo-300">%{{ c.win_rate }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="text-sm text-slate-400">Henüz kayıtlı kombo verisi yok.</p>
+    {% endif %}
+</div>
+
+{% if chart_labels %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+<script>
+const labels = {{ chart_labels | tojson }};
+const diffs = {{ chart_diffs | tojson }};
+const colors = diffs.map(v => v >= 0 ? 'rgba(16, 185, 129, 0.8)' : 'rgba(244, 63, 94, 0.8)');
+
+new Chart(document.getElementById('partsDiffChart'), {
+    type: 'bar',
+    data: {
+        labels: labels,
+        datasets: [{
+            label: 'Net Puan (Diff)',
+            data: diffs,
+            backgroundColor: colors,
+            borderRadius: 6
+        }]
+    },
+    options: {
+        responsive: true,
+        plugins: {
+            legend: { display: false }
+        },
+        scales: {
+            x: { ticks: { color: '#cbd5e1' }, grid: { color: 'rgba(148, 163, 184, 0.08)' } },
+            y: { ticks: { color: '#94a3b8', stepSize: 1 }, grid: { color: 'rgba(148, 163, 184, 0.12)' } }
+        }
+    }
+});
+</script>
+{% endif %}
+{% endblock %}

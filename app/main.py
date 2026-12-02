@@ -1,0 +1,865 @@
+import hashlib
+import hmac
+import html
+import os
+from datetime import date
+from pathlib import Path
+from typing import Optional
+from urllib.parse import urlencode
+
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.database import Base, engine, get_db, run_migrations
+from app.models import DeckCombo, DeckComboPart, Part, Round, RoundScore, Tournament
+from app.wiki_sync import sync_parts_from_wiki
+
+Base.metadata.create_all(bind=engine)
+run_migrations()
+
+app = FastAPI(title="Beyblade X Turnuva & Kombo Tracker")
+
+BASE_DIR = Path(__file__).resolve().parent
+templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+
+APP_PASSWORD = os.getenv("APP_PASSWORD", "").strip()
+AUTH_COOKIE_NAME = "bx_tracker_auth"
+
+CATEGORY_LABELS = {
+    "blade": "Blade (BX/UX)",
+    "lock_chip": "Lock Chip (CX)",
+    "main_blade": "Main Blade (CX)",
+    "over_blade": "Over Blade (CX)",
+    "assist_blade": "Assist Blade (CX)",
+    "ratchet": "Ratchet",
+    "bit": "Bit",
+    "ratchet_bit": "Ratchet Integrated Bit",
+}
+
+CX_CATEGORIES = {"lock_chip", "main_blade", "over_blade", "assist_blade"}
+
+
+def compute_auth_token(password: str) -> str:
+    return hmac.new(password.encode("utf-8"), b"bx-tracker-session-v1", hashlib.sha256).hexdigest()
+
+
+@app.middleware("http")
+async def auth_middleware(request: Request, call_next):
+    request.state.auth_enabled = bool(APP_PASSWORD)
+    if APP_PASSWORD:
+        path = request.url.path
+        if path not in {"/login", "/logout", "/health"}:
+            cookie_val = request.cookies.get(AUTH_COOKIE_NAME, "")
+            expected = compute_auth_token(APP_PASSWORD)
+            if not hmac.compare_digest(cookie_val, expected):
+                if request.headers.get("HX-Request"):
+                    return HTMLResponse(status_code=401, headers={"HX-Redirect": "/login"})
+                return RedirectResponse(url="/login", status_code=303)
+    return await call_next(request)
+
+
+@app.get("/health")
+def health():
+    return JSONResponse({"status": "ok"})
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page(request: Request, error: Optional[str] = None):
+    if not APP_PASSWORD:
+        return RedirectResponse(url="/", status_code=303)
+    return templates.TemplateResponse(request=request, name="login.html", context={"error": error})
+
+
+@app.post("/login")
+def login_submit(password: str = Form(...)):
+    if not APP_PASSWORD:
+        return RedirectResponse(url="/", status_code=303)
+    if hmac.compare_digest(password.strip(), APP_PASSWORD):
+        resp = RedirectResponse(url="/", status_code=303)
+        resp.set_cookie(
+            key=AUTH_COOKIE_NAME,
+            value=compute_auth_token(APP_PASSWORD),
+            httponly=True,
+            samesite="lax",
+            max_age=60 * 60 * 24 * 30,
+        )
+        return resp
+    return RedirectResponse(url=f"/login?{urlencode({'error': 'Hatalı şifre.'})}", status_code=303)
+
+
+@app.post("/logout")
+def logout():
+    resp = RedirectResponse(url="/login", status_code=303)
+    resp.delete_cookie(AUTH_COOKIE_NAME)
+    return resp
+
+
+def find_part_by_name(db: Session, name: str, categories: list[str]) -> Optional[Part]:
+    cleaned = name.strip()
+    if not cleaned:
+        return None
+    return db.execute(
+        select(Part)
+        .where(func.lower(Part.name) == cleaned.lower(), Part.category.in_(categories))
+        .limit(1)
+    ).scalar_one_or_none()
+
+
+def redirect_with_error(tournament_id: int, message: str) -> RedirectResponse:
+    return RedirectResponse(
+        url=f"/tournaments/{tournament_id}?{urlencode({'error': message})}",
+        status_code=303,
+    )
+
+
+def format_diff_badge(diff: int) -> str:
+    if diff > 0:
+        return f'<span class="font-bold text-emerald-400">+{diff}</span>'
+    if diff < 0:
+        return f'<span class="font-bold text-rose-400">{diff}</span>'
+    return '<span class="font-semibold text-slate-400">0</span>'
+
+
+def compute_combo_weight(combo: DeckCombo) -> dict:
+    total_parts = len(combo.parts)
+    weights = [dp.part.weight_g for dp in combo.parts if dp.part and dp.part.weight_g is not None]
+    return {
+        "total": round(sum(weights), 2) if weights else None,
+        "known": len(weights),
+        "total_parts": total_parts,
+        "complete": total_parts > 0 and len(weights) == total_parts,
+    }
+
+
+@app.get("/", response_class=HTMLResponse)
+def home(request: Request, db: Session = Depends(get_db)):
+    tournaments = (
+        db.execute(
+            select(Tournament)
+            .options(
+                selectinload(Tournament.combos),
+                selectinload(Tournament.rounds).selectinload(Round.scores),
+            )
+            .order_by(Tournament.event_date.desc(), Tournament.id.desc())
+        )
+        .scalars()
+        .all()
+    )
+
+    tournament_cards = []
+    for t in tournaments:
+        wins = sum(1 for r in t.rounds if r.is_win)
+        losses = sum(1 for r in t.rounds if not r.is_win)
+        taken = sum(s.taken for r in t.rounds for s in r.scores)
+        given = sum(s.given for r in t.rounds for s in r.scores)
+        tournament_cards.append(
+            {
+                "tournament": t,
+                "wins": wins,
+                "losses": losses,
+                "taken": taken,
+                "given": given,
+                "diff": taken - given,
+            }
+        )
+
+    combo_stats_rows = db.execute(
+        select(
+            DeckCombo.display_name,
+            func.count(func.distinct(DeckCombo.tournament_id)).label("tournaments_used"),
+            func.coalesce(func.sum(RoundScore.taken), 0).label("total_taken"),
+            func.coalesce(func.sum(RoundScore.given), 0).label("total_given"),
+        )
+        .outerjoin(RoundScore, RoundScore.deck_combo_id == DeckCombo.id)
+        .group_by(DeckCombo.display_name)
+        .order_by((func.coalesce(func.sum(RoundScore.taken), 0) - func.coalesce(func.sum(RoundScore.given), 0)).desc())
+        .limit(10)
+    ).all()
+
+    total_parts = db.execute(select(func.count(Part.id))).scalar_one()
+    owned_parts = db.execute(select(func.count(Part.id)).where(Part.owned.is_(True))).scalar_one()
+
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context={
+            "tournament_cards": tournament_cards,
+            "combo_stats": combo_stats_rows,
+            "total_parts": total_parts,
+            "owned_parts": owned_parts,
+            "today": date.today().isoformat(),
+        },
+    )
+
+
+@app.post("/tournaments")
+def create_tournament(
+    name: str = Form(...),
+    event_date: str = Form(...),
+    format_type: str = Form("3on3"),
+    placement: str = Form(""),
+    notes: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    parsed_date = date.fromisoformat(event_date) if event_date else date.today()
+    t = Tournament(
+        name=name.strip(),
+        event_date=parsed_date,
+        format_type=format_type.strip() or "3on3",
+        placement=placement.strip() or None,
+        notes=notes.strip() or None,
+    )
+    db.add(t)
+    db.commit()
+    db.refresh(t)
+    return RedirectResponse(url=f"/tournaments/{t.id}", status_code=303)
+
+
+@app.post("/tournaments/{tournament_id}/delete")
+def delete_tournament(tournament_id: int, db: Session = Depends(get_db)):
+    t = db.get(Tournament, tournament_id)
+    if t:
+        db.delete(t)
+        db.commit()
+    return RedirectResponse(url="/", status_code=303)
+
+
+@app.get("/tournaments/{tournament_id}", response_class=HTMLResponse)
+def tournament_detail(
+    tournament_id: int,
+    request: Request,
+    error: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    tournament = db.execute(
+        select(Tournament)
+        .where(Tournament.id == tournament_id)
+        .options(
+            selectinload(Tournament.combos)
+            .selectinload(DeckCombo.parts)
+            .selectinload(DeckComboPart.part),
+            selectinload(Tournament.rounds).selectinload(Round.scores),
+        )
+    ).scalar_one_or_none()
+
+    if not tournament:
+        raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
+
+    score_map: dict[tuple[int, int], RoundScore] = {}
+    round_totals: dict[int, dict[str, int]] = {}
+    combo_totals: dict[int, dict[str, int]] = {
+        c.id: {"taken": 0, "given": 0, "diff": 0} for c in tournament.combos
+    }
+    combo_weights: dict[int, dict] = {c.id: compute_combo_weight(c) for c in tournament.combos}
+
+    for r in tournament.rounds:
+        r_taken = 0
+        r_given = 0
+        for s in r.scores:
+            score_map[(r.id, s.deck_combo_id)] = s
+            r_taken += s.taken
+            r_given += s.given
+            if s.deck_combo_id in combo_totals:
+                combo_totals[s.deck_combo_id]["taken"] += s.taken
+                combo_totals[s.deck_combo_id]["given"] += s.given
+        round_totals[r.id] = {"taken": r_taken, "given": r_given}
+
+    grand_taken = 0
+    grand_given = 0
+    for cid, tot in combo_totals.items():
+        tot["diff"] = tot["taken"] - tot["given"]
+        grand_taken += tot["taken"]
+        grand_given += tot["given"]
+
+    wins = sum(1 for r in tournament.rounds if r.is_win)
+    losses = sum(1 for r in tournament.rounds if not r.is_win)
+
+    all_parts = db.execute(select(Part).order_by(Part.name.asc())).scalars().all()
+    parts_meta = [
+        {
+            "name": p.name,
+            "category": p.category,
+            "weight_g": p.weight_g,
+            "owned": bool(p.owned),
+        }
+        for p in all_parts
+    ]
+    owned_count = sum(1 for p in all_parts if p.owned)
+
+    next_swiss = sum(1 for r in tournament.rounds if r.label.lower().startswith("swiss")) + 1
+
+    return templates.TemplateResponse(
+        request=request,
+        name="tournament.html",
+        context={
+            "tournament": tournament,
+            "score_map": score_map,
+            "combo_totals": combo_totals,
+            "combo_weights": combo_weights,
+            "round_totals": round_totals,
+            "grand_taken": grand_taken,
+            "grand_given": grand_given,
+            "grand_diff": grand_taken - grand_given,
+            "wins": wins,
+            "losses": losses,
+            "parts_meta": parts_meta,
+            "owned_count": owned_count,
+            "next_swiss": next_swiss,
+            "error": error,
+        },
+    )
+
+
+@app.post("/tournaments/{tournament_id}/combos")
+def add_combo(
+    tournament_id: int,
+    line_type: str = Form("BX_UX"),
+    blade_name: str = Form(""),
+    lock_chip_name: str = Form(""),
+    main_blade_name: str = Form(""),
+    over_blade_name: str = Form(""),
+    assist_blade_name: str = Form(""),
+    ratchet_name: str = Form(""),
+    bit_name: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    tournament = db.get(Tournament, tournament_id)
+    if not tournament:
+        raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
+
+    selected_parts: list[tuple[str, Part]] = []
+    missing: list[str] = []
+
+    if line_type == "CX":
+        fields = [
+            ("lock_chip", lock_chip_name, ["lock_chip"], True),
+            ("main_blade", main_blade_name, ["main_blade"], True),
+            ("over_blade", over_blade_name, ["over_blade"], False),
+            ("assist_blade", assist_blade_name, ["assist_blade"], True),
+            ("ratchet", ratchet_name, ["ratchet"], False),
+            ("bit", bit_name, ["bit", "ratchet_bit"], True),
+        ]
+    else:
+        fields = [
+            ("blade", blade_name, ["blade"], True),
+            ("ratchet", ratchet_name, ["ratchet"], False),
+            ("bit", bit_name, ["bit", "ratchet_bit"], True),
+        ]
+
+    for role, raw_val, cats, required in fields:
+        if not raw_val.strip():
+            if required:
+                missing.append(role)
+            continue
+        part = find_part_by_name(db, raw_val, cats)
+        if not part:
+            return redirect_with_error(tournament_id, f"Veritabanında parça bulunamadı: {raw_val.strip()}")
+        selected_parts.append((role, part))
+
+    if missing:
+        return redirect_with_error(tournament_id, f"Zorunlu parça eksik: {', '.join(missing)}")
+
+    display_name = " ".join(p.name for _, p in selected_parts)
+    next_slot = (
+        db.execute(
+            select(func.coalesce(func.max(DeckCombo.slot_order), 0)).where(
+                DeckCombo.tournament_id == tournament_id
+            )
+        ).scalar_one()
+        + 1
+    )
+
+    combo = DeckCombo(
+        tournament_id=tournament_id,
+        slot_order=next_slot,
+        line_type=line_type,
+        display_name=display_name,
+    )
+    db.add(combo)
+    db.flush()
+
+    for role, part in selected_parts:
+        db.add(DeckComboPart(deck_combo_id=combo.id, part_id=part.id, role=role))
+
+    db.commit()
+    return RedirectResponse(url=f"/tournaments/{tournament_id}", status_code=303)
+
+
+@app.post("/tournaments/{tournament_id}/combos/{combo_id}/delete")
+def delete_combo(tournament_id: int, combo_id: int, db: Session = Depends(get_db)):
+    combo = db.get(DeckCombo, combo_id)
+    if combo and combo.tournament_id == tournament_id:
+        db.delete(combo)
+        db.commit()
+    return RedirectResponse(url=f"/tournaments/{tournament_id}", status_code=303)
+
+
+@app.post("/tournaments/{tournament_id}/rounds")
+def add_round(
+    tournament_id: int,
+    label: str = Form(...),
+    result: str = Form("win"),
+    opponent: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    tournament = db.get(Tournament, tournament_id)
+    if not tournament:
+        raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
+
+    next_order = (
+        db.execute(
+            select(func.coalesce(func.max(Round.round_order), 0)).where(
+                Round.tournament_id == tournament_id
+            )
+        ).scalar_one()
+        + 1
+    )
+
+    r = Round(
+        tournament_id=tournament_id,
+        round_order=next_order,
+        label=label.strip() or f"Tur {next_order}",
+        is_win=(result == "win"),
+        opponent=opponent.strip() or None,
+    )
+    db.add(r)
+    db.commit()
+    return RedirectResponse(url=f"/tournaments/{tournament_id}", status_code=303)
+
+
+@app.post("/tournaments/{tournament_id}/rounds/{round_id}/toggle", response_class=HTMLResponse)
+def toggle_round_result(tournament_id: int, round_id: int, db: Session = Depends(get_db)):
+    r = db.get(Round, round_id)
+    if not r or r.tournament_id != tournament_id:
+        raise HTTPException(status_code=404, detail="Tur bulunamadı.")
+
+    r.is_win = not r.is_win
+    db.commit()
+
+    rounds = db.execute(select(Round).where(Round.tournament_id == tournament_id)).scalars().all()
+    wins = sum(1 for item in rounds if item.is_win)
+    losses = sum(1 for item in rounds if not item.is_win)
+
+    btn_class = (
+        "bg-emerald-600 hover:bg-emerald-500 text-white"
+        if r.is_win
+        else "bg-rose-600 hover:bg-rose-500 text-white"
+    )
+    status_badge = "G" if r.is_win else "M"
+    safe_label = html.escape(r.label)
+    opp_html = (
+        f'<div class="text-[10px] opacity-85 font-normal truncate max-w-[110px]">{html.escape(r.opponent)}</div>'
+        if r.opponent
+        else ""
+    )
+
+    return HTMLResponse(
+        f"""
+        <button
+            hx-post="/tournaments/{tournament_id}/rounds/{r.id}/toggle"
+            hx-swap="outerHTML"
+            title="Galibiyet / Mağlubiyet değiştirmek için tıkla"
+            class="w-full px-2 py-1.5 rounded font-semibold text-xs transition cursor-pointer {btn_class}">
+            <div class="flex items-center justify-center gap-1">
+                <span>{safe_label}</span>
+                <span class="px-1 rounded bg-black/25 text-[10px]">{status_badge}</span>
+            </div>
+            {opp_html}
+        </button>
+        <span id="wl-record" hx-swap-oob="true" class="font-bold text-slate-100">{wins}G - {losses}M</span>
+        """
+    )
+
+
+@app.post("/tournaments/{tournament_id}/rounds/{round_id}/delete")
+def delete_round(tournament_id: int, round_id: int, db: Session = Depends(get_db)):
+    r = db.get(Round, round_id)
+    if r and r.tournament_id == tournament_id:
+        db.delete(r)
+        db.commit()
+    return RedirectResponse(url=f"/tournaments/{tournament_id}", status_code=303)
+
+
+@app.post("/tournaments/{tournament_id}/scores", response_class=HTMLResponse)
+def update_score(
+    tournament_id: int,
+    round_id: int = Form(...),
+    combo_id: int = Form(...),
+    field: str = Form(...),
+    value: str = Form("0"),
+    db: Session = Depends(get_db),
+):
+    if field not in {"taken", "given"}:
+        raise HTTPException(status_code=400, detail="Geçersiz alan.")
+
+    cleaned = value.strip()
+    numeric_val = int(cleaned) if cleaned.isdigit() else 0
+    numeric_val = max(0, numeric_val)
+
+    score = db.execute(
+        select(RoundScore).where(
+            RoundScore.round_id == round_id,
+            RoundScore.deck_combo_id == combo_id,
+        )
+    ).scalar_one_or_none()
+
+    if score is None:
+        score = RoundScore(round_id=round_id, deck_combo_id=combo_id, taken=0, given=0)
+        db.add(score)
+
+    setattr(score, field, numeric_val)
+    db.commit()
+
+    c_taken, c_given = db.execute(
+        select(
+            func.coalesce(func.sum(RoundScore.taken), 0),
+            func.coalesce(func.sum(RoundScore.given), 0),
+        ).where(RoundScore.deck_combo_id == combo_id)
+    ).one()
+    c_diff = c_taken - c_given
+
+    r_taken, r_given = db.execute(
+        select(
+            func.coalesce(func.sum(RoundScore.taken), 0),
+            func.coalesce(func.sum(RoundScore.given), 0),
+        ).where(RoundScore.round_id == round_id)
+    ).one()
+
+    g_taken, g_given = db.execute(
+        select(
+            func.coalesce(func.sum(RoundScore.taken), 0),
+            func.coalesce(func.sum(RoundScore.given), 0),
+        )
+        .join(Round, Round.id == RoundScore.round_id)
+        .where(Round.tournament_id == tournament_id)
+    ).one()
+    g_diff = g_taken - g_given
+
+    return HTMLResponse(
+        f"""
+        <span id="combo-{combo_id}-taken" hx-swap-oob="true">{c_taken}</span>
+        <span id="combo-{combo_id}-given" hx-swap-oob="true">{c_given}</span>
+        <span id="combo-{combo_id}-diff" hx-swap-oob="true">{format_diff_badge(c_diff)}</span>
+        <span id="round-{round_id}-taken" hx-swap-oob="true">{r_taken}</span>
+        <span id="round-{round_id}-given" hx-swap-oob="true">{r_given}</span>
+        <span id="grand-taken" hx-swap-oob="true">{g_taken}</span>
+        <span id="grand-given" hx-swap-oob="true">{g_given}</span>
+        <span id="grand-diff" hx-swap-oob="true">{format_diff_badge(g_diff)}</span>
+        """
+    )
+
+
+# ----------------- PARCA KATALOGU & ENVANTER -----------------
+
+@app.get("/parts", response_class=HTMLResponse)
+def parts_catalog(
+    request: Request,
+    q: str = "",
+    category: str = "",
+    owned_only: str = "",
+    msg: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    stmt = select(Part)
+    if q.strip():
+        stmt = stmt.where(Part.name.ilike(f"%{q.strip()}%"))
+    if category.strip():
+        stmt = stmt.where(Part.category == category.strip())
+    if owned_only == "1":
+        stmt = stmt.where(Part.owned.is_(True))
+
+    parts = db.execute(stmt.order_by(Part.owned.desc(), Part.category.asc(), Part.name.asc())).scalars().all()
+    total_owned = db.execute(select(func.count(Part.id)).where(Part.owned.is_(True))).scalar_one()
+    total_all = db.execute(select(func.count(Part.id))).scalar_one()
+
+    return templates.TemplateResponse(
+        request=request,
+        name="parts.html",
+        context={
+            "parts": parts,
+            "q": q,
+            "selected_category": category,
+            "owned_only": owned_only == "1",
+            "total_owned": total_owned,
+            "total_all": total_all,
+            "category_labels": CATEGORY_LABELS,
+            "msg": msg,
+        },
+    )
+
+
+@app.post("/parts")
+def add_custom_part(
+    name: str = Form(...),
+    category: str = Form(...),
+    line: str = Form("UNKNOWN"),
+    weight_g: str = Form(""),
+    owned: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
+):
+    cleaned = name.strip()
+    if cleaned and category in CATEGORY_LABELS:
+        existing = find_part_by_name(db, cleaned, [category])
+        if existing is None:
+            weight_val = None
+            if weight_g.strip():
+                try:
+                    weight_val = round(float(weight_g.strip().replace(",", ".")), 2)
+                except ValueError:
+                    weight_val = None
+            db.add(
+                Part(
+                    name=cleaned,
+                    category=category,
+                    line=line,
+                    weight_g=weight_val,
+                    owned=(owned == "1"),
+                    source="manual",
+                )
+            )
+            db.commit()
+    return RedirectResponse(url="/parts", status_code=303)
+
+
+@app.post("/parts/sync-wiki")
+def trigger_wiki_sync(db: Session = Depends(get_db)):
+    try:
+        res = sync_parts_from_wiki(db)
+        msg = f"Wiki senkronizasyonu tamamlandı: {res['found']} parça tarandı, {res['inserted']} yeni parça eklendi."
+    except Exception as exc:
+        msg = f"Wiki senkronizasyon hatası: {exc}"
+    return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
+
+
+@app.post("/parts/{part_id}/toggle-owned", response_class=HTMLResponse)
+def toggle_part_owned(part_id: int, db: Session = Depends(get_db)):
+    part = db.get(Part, part_id)
+    if not part:
+        raise HTTPException(status_code=404, detail="Parça bulunamadı.")
+
+    part.owned = not part.owned
+    db.commit()
+
+    total_owned = db.execute(select(func.count(Part.id)).where(Part.owned.is_(True))).scalar_one()
+
+    if part.owned:
+        btn_cls = "bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500"
+        btn_txt = "✓ Elimde"
+    else:
+        btn_cls = "bg-slate-950 hover:bg-slate-800 text-slate-400 border-slate-700"
+        btn_txt = "Yok"
+
+    return HTMLResponse(
+        f"""
+        <button
+            hx-post="/parts/{part.id}/toggle-owned"
+            hx-swap="outerHTML"
+            class="px-2.5 py-1 rounded-md border text-xs font-semibold transition cursor-pointer min-w-[78px] {btn_cls}">
+            {btn_txt}
+        </button>
+        <span id="owned-total-badge" hx-swap-oob="true">{total_owned}</span>
+        """
+    )
+
+
+@app.post("/parts/{part_id}/weight", response_class=HTMLResponse)
+def update_part_weight(part_id: int, weight_g: str = Form(""), db: Session = Depends(get_db)):
+    part = db.get(Part, part_id)
+    if not part:
+        raise HTTPException(status_code=404, detail="Parça bulunamadı.")
+
+    cleaned = weight_g.strip().replace(",", ".")
+    if not cleaned:
+        part.weight_g = None
+    else:
+        try:
+            val = float(cleaned)
+            if val < 0:
+                val = 0.0
+            part.weight_g = round(val, 2)
+        except ValueError:
+            return HTMLResponse(
+                f'<span id="w-status-{part.id}" hx-swap-oob="true" class="text-[11px] text-rose-400">Hata</span>'
+            )
+
+    db.commit()
+    return HTMLResponse(
+        f'<span id="w-status-{part.id}" hx-swap-oob="true" class="text-[11px] text-emerald-400">✓</span>'
+    )
+
+
+# ----------------- PARCA & KOMBO ANALITIGI -----------------
+
+@app.get("/analytics", response_class=HTMLResponse)
+def analytics_page(
+    request: Request,
+    category: str = "blade",
+    tournament_id: str = "",
+    db: Session = Depends(get_db),
+):
+    all_tournaments = (
+        db.execute(select(Tournament).order_by(Tournament.event_date.desc(), Tournament.id.desc()))
+        .scalars()
+        .all()
+    )
+
+    selected_tid: Optional[int] = int(tournament_id) if tournament_id.isdigit() else None
+
+    stmt = select(Tournament).options(
+        selectinload(Tournament.combos)
+        .selectinload(DeckCombo.parts)
+        .selectinload(DeckComboPart.part),
+        selectinload(Tournament.rounds).selectinload(Round.scores),
+    )
+    if selected_tid is not None:
+        stmt = stmt.where(Tournament.id == selected_tid)
+
+    tournaments = db.execute(stmt).scalars().all()
+
+    total_rounds = 0
+    total_wins = 0
+    total_taken = 0
+    total_given = 0
+
+    part_acc: dict[int, dict] = {}
+    combo_acc: dict[str, dict] = {}
+
+    for t in tournaments:
+        combo_by_id = {c.id: c for c in t.combos}
+
+        for r in t.rounds:
+            total_rounds += 1
+            if r.is_win:
+                total_wins += 1
+
+            for s in r.scores:
+                total_taken += s.taken
+                total_given += s.given
+
+                combo = combo_by_id.get(s.deck_combo_id)
+                if not combo:
+                    continue
+
+                active = (s.taken > 0) or (s.given > 0)
+                pos_round = 1 if s.taken > s.given else 0
+                neg_round = 1 if s.given > s.taken else 0
+
+                # Kombo istatistigi
+                c_entry = combo_acc.setdefault(
+                    combo.display_name,
+                    {
+                        "name": combo.display_name,
+                        "tournaments": set(),
+                        "active_rounds": 0,
+                        "pos_rounds": 0,
+                        "neg_rounds": 0,
+                        "taken": 0,
+                        "given": 0,
+                        "weight": compute_combo_weight(combo)["total"],
+                    },
+                )
+                c_entry["tournaments"].add(t.id)
+                c_entry["taken"] += s.taken
+                c_entry["given"] += s.given
+                if active:
+                    c_entry["active_rounds"] += 1
+                    c_entry["pos_rounds"] += pos_round
+                    c_entry["neg_rounds"] += neg_round
+
+                # Parca istatistigi
+                for dp in combo.parts:
+                    p = dp.part
+                    if not p:
+                        continue
+                    p_entry = part_acc.setdefault(
+                        p.id,
+                        {
+                            "id": p.id,
+                            "name": p.name,
+                            "category": p.category,
+                            "category_label": CATEGORY_LABELS.get(p.category, p.category),
+                            "weight_g": p.weight_g,
+                            "owned": p.owned,
+                            "tournaments": set(),
+                            "combos": set(),
+                            "active_rounds": 0,
+                            "pos_rounds": 0,
+                            "neg_rounds": 0,
+                            "taken": 0,
+                            "given": 0,
+                        },
+                    )
+                    p_entry["tournaments"].add(t.id)
+                    p_entry["combos"].add(combo.display_name)
+                    p_entry["taken"] += s.taken
+                    p_entry["given"] += s.given
+                    if active:
+                        p_entry["active_rounds"] += 1
+                        p_entry["pos_rounds"] += pos_round
+                        p_entry["neg_rounds"] += neg_round
+
+    def finalize_entry(e: dict) -> dict:
+        diff = e["taken"] - e["given"]
+        pts_total = e["taken"] + e["given"]
+        decided = e["pos_rounds"] + e["neg_rounds"]
+        return {
+            **e,
+            "tournaments_count": len(e["tournaments"]),
+            "diff": diff,
+            "diff_per_round": round(diff / e["active_rounds"], 2) if e["active_rounds"] > 0 else 0.0,
+            "point_share": round((e["taken"] / pts_total) * 100, 1) if pts_total > 0 else 0.0,
+            "win_rate": round((e["pos_rounds"] / decided) * 100, 1) if decided > 0 else 0.0,
+        }
+
+    all_part_stats = [finalize_entry(v) for v in part_acc.values()]
+    combo_stats = sorted(
+        [finalize_entry(v) for v in combo_acc.values()],
+        key=lambda x: (x["diff"], x["point_share"], x["taken"]),
+        reverse=True,
+    )
+
+    if category == "all":
+        filtered_parts = all_part_stats
+    elif category == "cx":
+        filtered_parts = [p for p in all_part_stats if p["category"] in CX_CATEGORIES]
+    elif category == "bit":
+        filtered_parts = [p for p in all_part_stats if p["category"] in {"bit", "ratchet_bit"}]
+    else:
+        filtered_parts = [p for p in all_part_stats if p["category"] == category]
+
+    filtered_parts.sort(key=lambda x: (x["diff"], x["point_share"], x["taken"]), reverse=True)
+
+    chart_parts = filtered_parts[:12]
+    chart_labels = [p["name"] for p in chart_parts]
+    chart_diffs = [p["diff"] for p in chart_parts]
+    chart_win_rates = [p["point_share"] for p in chart_parts]
+
+    overall = {
+        "tournaments": len(tournaments),
+        "rounds": total_rounds,
+        "wins": total_wins,
+        "losses": total_rounds - total_wins,
+        "win_rate": round((total_wins / total_rounds) * 100, 1) if total_rounds > 0 else 0.0,
+        "taken": total_taken,
+        "given": total_given,
+        "diff": total_taken - total_given,
+    }
+
+    return templates.TemplateResponse(
+        request=request,
+        name="analytics.html",
+        context={
+            "overall": overall,
+            "part_stats": filtered_parts,
+            "combo_stats": combo_stats,
+            "selected_category": category,
+            "selected_tournament_id": selected_tid,
+            "all_tournaments": all_tournaments,
+            "chart_labels": chart_labels,
+            "chart_diffs": chart_diffs,
+            "chart_win_rates": chart_win_rates,
+        },
+    )

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Giriş | Beyblade X Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex items-center justify-center px-4">
+    <div class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-xl p-6">
+        <div class="flex items-center gap-2 font-bold text-lg text-white mb-5">
+            <span class="px-2 py-0.5 rounded bg-indigo-600 text-xs uppercase">BX</span>
+            <span>Beyblade Tracker</span>
+        </div>
+        {% if error %}
+        <div class="mb-4 p-2.5 rounded-lg bg-rose-950/70 border border-rose-700 text-rose-200 text-xs">
+            {{ error }}
+        </div>
+        {% endif %}
+        <form action="/login" method="post" class="space-y-4">
+            <div>
+                <label class="block text-xs text-slate-400 mb-1">Erişim Şifresi</label>
+                <input type="password" name="password" required autofocus
+                    class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500" />
+            </div>
+            <button type="submit"
+                class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2 rounded-lg text-sm transition">
+                Giriş Yap
+            </button>
+        </form>
+    </div>
+</body>
+</html>

@@ -1,0 +1,119 @@
+from datetime import date, datetime
+from typing import Optional
+
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+
+
+class Part(Base):
+    __tablename__ = "parts"
+    __table_args__ = (UniqueConstraint("name", "category", name="uq_part_name_category"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    line: Mapped[str] = mapped_column(String(16), default="UNKNOWN", nullable=False)
+    spin: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    weight_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    owned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    source: Mapped[str] = mapped_column(String(32), default="wiki", nullable=False)
+    wiki_title: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class Tournament(Base):
+    __tablename__ = "tournaments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    event_date: Mapped[date] = mapped_column(Date, default=date.today, nullable=False)
+    format_type: Mapped[str] = mapped_column(String(32), default="3on3", nullable=False)
+    placement: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    combos: Mapped[list["DeckCombo"]] = relationship(
+        back_populates="tournament",
+        cascade="all, delete-orphan",
+        order_by="DeckCombo.slot_order",
+    )
+    rounds: Mapped[list["Round"]] = relationship(
+        back_populates="tournament",
+        cascade="all, delete-orphan",
+        order_by="Round.round_order",
+    )
+
+
+class DeckCombo(Base):
+    __tablename__ = "deck_combos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    tournament_id: Mapped[int] = mapped_column(ForeignKey("tournaments.id"), nullable=False, index=True)
+    slot_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    line_type: Mapped[str] = mapped_column(String(16), default="BX_UX", nullable=False)
+    display_name: Mapped[str] = mapped_column(String(200), nullable=False)
+
+    tournament: Mapped["Tournament"] = relationship(back_populates="combos")
+    parts: Mapped[list["DeckComboPart"]] = relationship(
+        back_populates="deck_combo",
+        cascade="all, delete-orphan",
+    )
+    scores: Mapped[list["RoundScore"]] = relationship(
+        back_populates="deck_combo",
+        cascade="all, delete-orphan",
+    )
+
+
+class DeckComboPart(Base):
+    __tablename__ = "deck_combo_parts"
+    __table_args__ = (UniqueConstraint("deck_combo_id", "role", name="uq_combo_part_role"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    deck_combo_id: Mapped[int] = mapped_column(ForeignKey("deck_combos.id"), nullable=False, index=True)
+    part_id: Mapped[int] = mapped_column(ForeignKey("parts.id"), nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    deck_combo: Mapped["DeckCombo"] = relationship(back_populates="parts")
+    part: Mapped["Part"] = relationship()
+
+
+class Round(Base):
+    __tablename__ = "rounds"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    tournament_id: Mapped[int] = mapped_column(ForeignKey("tournaments.id"), nullable=False, index=True)
+    round_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    label: Mapped[str] = mapped_column(String(64), nullable=False)
+    is_win: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    opponent: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+
+    tournament: Mapped["Tournament"] = relationship(back_populates="rounds")
+    scores: Mapped[list["RoundScore"]] = relationship(
+        back_populates="round",
+        cascade="all, delete-orphan",
+    )
+
+
+class RoundScore(Base):
+    __tablename__ = "round_scores"
+    __table_args__ = (UniqueConstraint("round_id", "deck_combo_id", name="uq_round_combo_score"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    round_id: Mapped[int] = mapped_column(ForeignKey("rounds.id"), nullable=False, index=True)
+    deck_combo_id: Mapped[int] = mapped_column(ForeignKey("deck_combos.id"), nullable=False, index=True)
+    taken: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    given: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    round: Mapped["Round"] = relationship(back_populates="scores")
+    deck_combo: Mapped["DeckCombo"] = relationship(back_populates="scores")
