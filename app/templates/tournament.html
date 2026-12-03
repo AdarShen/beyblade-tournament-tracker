@@ -109,8 +109,21 @@
                 {% set cw = combo_weights[combo.id] %}
                 <tr class="hover:bg-th-hover">
                     <td class="sticky left-0 z-10 bg-th-surface border-r border-th-border px-3 py-2">
+                        {% set ns = namespace(img=None) %}
+                        {% for dp in combo.parts %}
+                            {% if dp.part and dp.part.image_url and ns.img is none %}
+                                {% if dp.role in ['blade', 'main_blade', 'lock_chip'] %}
+                                    {% set ns.img = dp.part.image_url %}
+                                {% endif %}
+                            {% endif %}
+                        {% endfor %}
                         <div class="flex items-center justify-between gap-2">
-                            <div>
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                {% if ns.img %}
+                                <img src="{{ ns.img }}" alt="{{ combo.display_name }}" loading="lazy" referrerpolicy="no-referrer"
+                                     class="w-9 h-9 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 p-0.5" />
+                                {% endif %}
+                                <div class="min-w-0">
                                 <div class="font-semibold text-th-text leading-tight">{{ combo.display_name }}</div>
                                 <div class="font-mono text-[11px] text-th-muted flex items-center gap-2 mt-0.5">
                                     <span>{{ combo.line_type.replace('_', '/') }}</span>
@@ -121,11 +134,16 @@
                                     </span>
                                     {% endif %}
                                 </div>
+                                </div>
                             </div>
-                            <form action="/tournaments/{{ tournament.id }}/combos/{{ combo.id }}/delete" method="post"
+                            <div class="flex items-center gap-1 shrink-0">
+                                <button type="button" onclick="startEditCombo({{ combo.id }})" title="Komboyu düzenle"
+                                    class="text-th-dim hover:text-th-accent font-mono text-xs px-1 cursor-pointer">✎</button>
+                                <form action="/tournaments/{{ tournament.id }}/combos/{{ combo.id }}/delete" method="post"
                                   onsubmit="return confirm('Komboyu desteden silmek istiyor musun?');">
                                 <button type="submit" title="Komboyu sil" class="text-th-dim hover:text-th-neg text-sm px-1 cursor-pointer">×</button>
                             </form>
+                            </div>
                         </div>
                     </td>
 
@@ -218,7 +236,7 @@
     <!-- Kombo Ekle -->
     <section class="lg:col-span-8 bg-th-surface border border-th-border rounded-[3px]">
         <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex flex-wrap items-center justify-between gap-3">
-            <h3 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Kombo Ekle</h3>
+            <h3 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text" id="combo-form-title">Kombo Ekle</h3>
             <div class="flex flex-wrap items-center gap-3">
                 <label class="flex items-center gap-1.5 text-xs text-th-text cursor-pointer select-none">
                     <input type="checkbox" id="only-owned-toggle" onchange="refreshDatalists()"
@@ -234,7 +252,7 @@
             </div>
         </div>
 
-        <form action="/tournaments/{{ tournament.id }}/combos" method="post" class="p-4 space-y-3">
+        <form id="combo-form" action="/tournaments/{{ tournament.id }}/combos" method="post" class="p-4 space-y-3">
             <input type="hidden" name="line_type" id="line_type_input" value="BX_UX" />
 
             <div id="bx-fields" class="grid grid-cols-1 gap-3">
@@ -289,10 +307,16 @@
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-th-border2">
-                <button type="submit"
-                    class="px-4 py-1.5 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold font-medium text-sm transition cursor-pointer">
-                    Desteye Ekle
-                </button>
+                <div class="flex items-center gap-2">
+                    <button type="submit" id="combo-submit-btn"
+                        class="px-4 py-1.5 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold text-sm transition cursor-pointer">
+                        Desteye Ekle
+                    </button>
+                    <button type="button" id="combo-cancel-btn" onclick="cancelEditCombo()"
+                        class="hidden px-3 py-1.5 rounded-[2px] border border-th-border bg-th-surface2 hover:bg-th-surface3 text-th-muted text-sm transition cursor-pointer">
+                        İptal
+                    </button>
+                </div>
                 <div id="live-weight-box" class="font-mono text-xs text-th-muted">
                     Ağırlık: <span class="text-th-text font-semibold">—</span>
                 </div>
@@ -361,6 +385,71 @@
 
 <script>
 const PARTS_META = {{ parts_meta | tojson }};
+
+const COMBO_DATA = {
+    {% for combo in tournament.combos %}
+    {{ combo.id }}: {
+        line_type: {{ combo.line_type | tojson }},
+        display_name: {{ combo.display_name | tojson }},
+        parts: {
+            {% for dp in combo.parts %}
+            {% if dp.part %}{{ dp.role | tojson }}: {{ dp.part.name | tojson }},{% endif %}
+            {% endfor %}
+        }
+    },
+    {% endfor %}
+};
+
+function startEditCombo(comboId) {
+    const data = COMBO_DATA[comboId];
+    if (!data) return;
+
+    const form = document.getElementById('combo-form');
+    form.action = `/tournaments/{{ tournament.id }}/combos/${comboId}/edit`;
+
+    document.getElementById('combo-form-title').textContent = `Komboyu Düzenle: ${data.display_name}`;
+    document.getElementById('combo-submit-btn').textContent = 'Değişiklikleri Kaydet';
+    document.getElementById('combo-cancel-btn').classList.remove('hidden');
+
+    const ids = ['input-blade', 'input-lock_chip', 'input-main_blade', 'input-over_blade', 'input-assist_blade', 'input-ratchet', 'input-bit'];
+    for (const id of ids) {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    }
+
+    setComboLine(data.line_type === 'CX' ? 'CX' : 'BX_UX');
+
+    const roleToInput = {
+        blade: 'input-blade',
+        lock_chip: 'input-lock_chip',
+        main_blade: 'input-main_blade',
+        over_blade: 'input-over_blade',
+        assist_blade: 'input-assist_blade',
+        ratchet: 'input-ratchet',
+        bit: 'input-bit',
+    };
+    for (const [role, partName] of Object.entries(data.parts)) {
+        const el = document.getElementById(roleToInput[role]);
+        if (el) el.value = partName;
+    }
+
+    updateLiveWeight();
+    form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function cancelEditCombo() {
+    const form = document.getElementById('combo-form');
+    form.action = '/tournaments/{{ tournament.id }}/combos';
+    form.reset();
+
+    document.getElementById('combo-form-title').textContent = 'Kombo Ekle';
+    document.getElementById('combo-submit-btn').textContent = 'Desteye Ekle';
+    document.getElementById('combo-cancel-btn').classList.add('hidden');
+
+    setComboLine('BX_UX');
+    updateLiveWeight();
+}
+
 const PART_LOOKUP = {};
 
 for (const p of PARTS_META) {

@@ -388,6 +388,74 @@ def add_combo(
     return RedirectResponse(url=f"/tournaments/{tournament_id}", status_code=303)
 
 
+@app.post("/tournaments/{tournament_id}/combos/{combo_id}/edit")
+def edit_combo(
+    tournament_id: int,
+    combo_id: int,
+    line_type: str = Form("BX_UX"),
+    blade_name: str = Form(""),
+    lock_chip_name: str = Form(""),
+    main_blade_name: str = Form(""),
+    over_blade_name: str = Form(""),
+    assist_blade_name: str = Form(""),
+    ratchet_name: str = Form(""),
+    bit_name: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    combo = db.execute(
+        select(DeckCombo)
+        .where(DeckCombo.id == combo_id, DeckCombo.tournament_id == tournament_id)
+        .options(selectinload(DeckCombo.parts))
+    ).scalar_one_or_none()
+    if not combo:
+        raise HTTPException(status_code=404, detail="Kombo bulunamadı.")
+
+    selected_parts: list[tuple[str, Part]] = []
+    missing: list[str] = []
+
+    if line_type == "CX":
+        fields = [
+            ("lock_chip", lock_chip_name, ["lock_chip"], True),
+            ("main_blade", main_blade_name, ["main_blade"], True),
+            ("over_blade", over_blade_name, ["over_blade"], False),
+            ("assist_blade", assist_blade_name, ["assist_blade"], True),
+            ("ratchet", ratchet_name, ["ratchet"], False),
+            ("bit", bit_name, ["bit", "ratchet_bit"], True),
+        ]
+    else:
+        fields = [
+            ("blade", blade_name, ["blade"], True),
+            ("ratchet", ratchet_name, ["ratchet"], False),
+            ("bit", bit_name, ["bit", "ratchet_bit"], True),
+        ]
+
+    for role, raw_val, cats, required in fields:
+        if not raw_val.strip():
+            if required:
+                missing.append(role)
+            continue
+        part = find_part_by_name(db, raw_val, cats)
+        if not part:
+            return redirect_with_error(tournament_id, f"Veritabanında parça bulunamadı: {raw_val.strip()}")
+        selected_parts.append((role, part))
+
+    if missing:
+        return redirect_with_error(tournament_id, f"Zorunlu parça eksik: {', '.join(missing)}")
+
+    combo.line_type = line_type
+    combo.display_name = " ".join(p.name for _, p in selected_parts)
+
+    for old_part in list(combo.parts):
+        db.delete(old_part)
+    db.flush()
+
+    for role, part in selected_parts:
+        db.add(DeckComboPart(deck_combo_id=combo.id, part_id=part.id, role=role))
+
+    db.commit()
+    return RedirectResponse(url=f"/tournaments/{tournament_id}", status_code=303)
+
+
 @app.post("/tournaments/{tournament_id}/combos/{combo_id}/delete")
 def delete_combo(tournament_id: int, combo_id: int, db: Session = Depends(get_db)):
     combo = db.get(DeckCombo, combo_id)
@@ -597,6 +665,7 @@ def add_custom_part(
     category: str = Form(...),
     line: str = Form("UNKNOWN"),
     weight_g: str = Form(""),
+    image_url: str = Form(""),
     owned: Optional[str] = Form(None),
     db: Session = Depends(get_db),
 ):
@@ -616,6 +685,7 @@ def add_custom_part(
                     category=category,
                     line=line,
                     weight_g=weight_val,
+                    image_url=image_url.strip() or None,
                     owned=(owned == "1"),
                     source="manual",
                 )
@@ -628,7 +698,7 @@ def add_custom_part(
 def trigger_wiki_sync(db: Session = Depends(get_db)):
     try:
         res = sync_parts_from_wiki(db)
-        msg = f"Wiki senkronizasyonu tamamlandı: {res['found']} parça tarandı, {res['inserted']} yeni parça eklendi."
+        msg = f"Wiki senkronizasyonu tamamlandı: {res['found']} parça tarandı, {res['inserted']} yeni parça, {res.get('images', 0)} görsel eklendi."
     except Exception as exc:
         msg = f"Wiki senkronizasyon hatası: {exc}"
     return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
@@ -782,6 +852,7 @@ def analytics_page(
                             "category": p.category,
                             "category_label": CATEGORY_LABELS.get(p.category, p.category),
                             "weight_g": p.weight_g,
+                            "image_url": p.image_url,
                             "owned": p.owned,
                             "tournaments": set(),
                             "combos": set(),
