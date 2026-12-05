@@ -130,3 +130,41 @@ class RoundScore(Base):
 
     round: Mapped["Round"] = relationship(back_populates="scores")
     deck_combo: Mapped["DeckCombo"] = relationship(back_populates="scores")
+
+
+class MetaCombo(Base):
+    __tablename__ = "meta_combos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    external_id: Mapped[str] = mapped_column(String(180), unique=True, nullable=False, index=True)
+    display_name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    line_type: Mapped[str] = mapped_column(String(16), default="BX_UX", nullable=False)
+    blade_type: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
+    blade_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    blade_alt_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    lock_chip_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    over_blade_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    assist_blade_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    ratchet_name: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    bit_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    image_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    games: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    wins: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    conversion: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    pick_rate: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    tier: Mapped[Optional[str]] = mapped_column(String(8), nullable=True, index=True)
+    rank: Mapped[int] = mapped_column(Integer, default=9999, nullable=False, index=True)
+    source: Mapped[str] = mapped_column(String(32), default="beywatch_wbo", nullable=False)
+    synced_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow_naive, nullable=False)
+
+
+class MetaSyncInfo(Base):
+    __tablename__ = "meta_sync_info"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_name: Mapped[str] = mapped_column(String(64), default="Beywatch / WBO", nullable=False)
+    tournaments_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    entries_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    combo_slots_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_event_date: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    synced_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow_naive, nullable=False)

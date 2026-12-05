@@ -16,7 +16,8 @@ import app.core as core_module
 import app.database as db_module
 import app.main as main_module
 from app.database import Base, get_db
-from app.models import DeckCombo, Part, Round, RoundScore, Tournament
+from app.meta_sync import parse_beywatch_payload
+from app.models import DeckCombo, MetaCombo, MetaSyncInfo, Part, Round, RoundScore, Tournament
 
 
 def tearDownModule() -> None:
@@ -516,6 +517,124 @@ class BeybladeTrackerTests(unittest.TestCase):
         self.assertIn("bx-mobile-nav", t_html)
         self.assertIn("qs-cnt-xtreme", t_html)
         self.assertIn("1X", t_html)
+
+    def test_meta_parser_inventory_matching_and_quick_add(self) -> None:
+        # Test SvelteKit devalue payload parsing
+        sample_payload = {
+            "nodes": [
+                {"type": "data", "data": [{"namePref": 1}, "tt"]},
+                {
+                    "type": "data",
+                    "data": [
+                        {"scope": 1, "combos": 6},
+                        {"tournaments": 2, "entries": 3, "comboSlots": 4, "lastDate": 5},
+                        100,
+                        300,
+                        900,
+                        "2026-12-05",
+                        [7],
+                        {"combo": 8, "games": 20, "wins": 21, "conversion": 22, "pickRate": 23, "tier": 24, "rank": 25},
+                        {"id": 9, "displayName": 10, "blade": 11, "ratchet": 15, "bit": 17, "lockchip": -1, "overblade": -1, "assist": -1},
+                        "wizard-rod-9-60-ball",
+                        "Wizard Rod 9-60B",
+                        {"name": 12, "nameHasbro": 13, "type": 14, "line": 19, "image": -1},
+                        "Wizard Rod",
+                        "Wand Wizard",
+                        "stamina",
+                        {"name": 16},
+                        "9-60",
+                        {"name": 18},
+                        "Ball",
+                        "UX",
+                        50,
+                        20,
+                        0.4,
+                        0.12,
+                        "X",
+                        1,
+                    ],
+                },
+            ]
+        }
+        scope, parsed = parse_beywatch_payload(sample_payload)
+        self.assertEqual(scope["tournaments"], 100)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["display_name"], "Wizard Rod 9-60B")
+        self.assertEqual(parsed[0]["conversion"], 40.0)
+
+        # Seed MetaCombo rows: 1 ready (owned parts) + 1 one_away (missing Hexa)
+        with self.SessionTesting() as db:
+            db.add(MetaSyncInfo(id=1, tournaments_count=100, entries_count=300, combo_slots_count=900, last_event_date="2026-12-05"))
+            db.add_all(
+                [
+                    MetaCombo(
+                        external_id="wizard-rod-9-60-ball",
+                        display_name="Wizard Rod 9-60B",
+                        line_type="BX_UX",
+                        blade_name="Wizard Rod",
+                        blade_alt_name="Wand Wizard",
+                        ratchet_name="9-60",
+                        bit_name="Ball",
+                        games=50,
+                        wins=20,
+                        conversion=40.0,
+                        tier="X",
+                        rank=1,
+                    ),
+                    MetaCombo(
+                        external_id="wizard-rod-9-60-hexa",
+                        display_name="Wizard Rod 9-60H",
+                        line_type="BX_UX",
+                        blade_name="Wizard Rod",
+                        ratchet_name="9-60",
+                        bit_name="Hexa",
+                        games=40,
+                        wins=15,
+                        conversion=37.5,
+                        tier="S",
+                        rank=2,
+                    ),
+                ]
+            )
+            db.commit()
+
+        # Check /meta readiness filters
+        r_ready = self.client.get("/meta", params={"readiness": "ready"})
+        self.assertEqual(r_ready.status_code, 200)
+        self.assertIn("Wizard Rod 9-60B", r_ready.text)
+        self.assertNotIn("Wizard Rod 9-60H", r_ready.text)
+
+        r_one = self.client.get("/meta", params={"readiness": "one_away"})
+        self.assertEqual(r_one.status_code, 200)
+        self.assertIn("Wizard Rod 9-60H", r_one.text)
+        self.assertIn("Hexa", r_one.text)
+
+        self.assertEqual(self.client.get("/meta/sync/status").status_code, 200)
+
+        # 1-click add MetaCombo (including creating missing 'Hexa' part cleanly) into a tournament
+        tid = int(
+            self.client.post(
+                "/tournaments",
+                data={"name": "Meta Cup", "event_date": "2026-12-06"},
+                follow_redirects=False,
+            ).headers["location"].rsplit("/", 1)[-1]
+        )
+        with self.SessionTesting() as db:
+            mc_hexa_id = db.query(MetaCombo).filter_by(external_id="wizard-rod-9-60-hexa").one().id
+
+        r_add = self.client.post(
+            f"/meta/{mc_hexa_id}/add-to-tournament",
+            data={"tournament_id": str(tid)},
+            follow_redirects=False,
+        )
+        self.assertEqual(r_add.status_code, 303)
+        self.assertEqual(r_add.headers["location"], f"/tournaments/{tid}")
+
+        with self.SessionTesting() as db:
+            added_combo = db.query(DeckCombo).filter_by(tournament_id=tid).one()
+            self.assertEqual(added_combo.display_name, "Wizard Rod 9-60 Hexa")
+            hexa_part = db.query(Part).filter_by(name="Hexa").one()
+            self.assertEqual(hexa_part.source, "meta")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,316 @@
+{% extends "base.html" %}
+{% block title %}WBO Meta | BX // LEDGER{% endblock %}
+
+{% block content %}
+{% if msg %}
+<div class="mb-4 px-3.5 py-2.5 rounded-[2px] bg-th-surface border border-th-border text-th-text text-sm">
+    {{ msg }}
+</div>
+{% endif %}
+
+<!-- Üst Başlık -->
+<div class="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 mb-5 border-b border-th-border">
+    <div>
+        <h1 class="text-xl font-bold tracking-tight text-th-text">Global WBO Meta & Envanter Eşleştirme</h1>
+        <p class="text-xs text-th-muted mt-1">
+            {% if sync_info %}
+                Kaynak: <span class="font-mono text-th-text">{{ sync_info.source_name }}</span> ·
+                {{ sync_info.tournaments_count }} turnuva / {{ sync_info.combo_slots_count }} kombo kaydı
+                {% if sync_info.last_event_date %}(son turnuva: {{ sync_info.last_event_date }}){% endif %}
+            {% else %}
+                WBO ve global turnuvalarda podyuma çıkan güncel komboları çekip elindeki parçalarla eşleştir.
+            {% endif %}
+        </p>
+    </div>
+
+    <div class="flex items-center gap-2">
+        <button type="button"
+            hx-post="/meta/sync"
+            hx-target="#meta-sync-status"
+            hx-swap="outerHTML"
+            class="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold text-xs transition cursor-pointer w-full sm:w-auto">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            <span>WBO Meta Senkronize Et</span>
+        </button>
+    </div>
+</div>
+
+<!-- Senkronizasyon Durum Çubuğu -->
+<div class="mb-5">
+    {% if sync_running %}
+    <div id="meta-sync-status"
+         hx-get="/meta/sync/status"
+         hx-trigger="every 2s"
+         hx-swap="outerHTML"
+         class="px-3 py-2 rounded-[2px] border border-th-border bg-th-surface2 font-mono text-xs text-th-text flex items-center gap-2">
+        <svg class="w-3.5 h-3.5 animate-spin text-th-accent shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+        <span>WBO / Beywatch meta verileri çekiliyor...</span>
+    </div>
+    {% else %}
+    <div id="meta-sync-status"></div>
+    {% endif %}
+</div>
+
+<!-- KPI Özet Şeridi -->
+<div class="grid grid-cols-2 lg:grid-cols-4 bg-th-surface border border-th-border rounded-[3px] divide-y lg:divide-y-0 lg:divide-x divide-th-border2 mb-5 tabular">
+    <div class="p-3.5 sm:p-4">
+        <div class="font-mono text-[10px] uppercase text-th-muted">Taranan Turnuva</div>
+        <div class="font-mono text-xl font-semibold text-th-text mt-1">
+            {{ sync_info.tournaments_count if sync_info else 0 }}
+        </div>
+    </div>
+    <div class="p-3.5 sm:p-4">
+        <div class="font-mono text-[10px] uppercase text-th-muted">Meta Kombo</div>
+        <div class="font-mono text-xl font-semibold text-th-text mt-1">{{ total_meta }}</div>
+    </div>
+    <a href="/meta?readiness=ready" class="block p-3.5 sm:p-4 hover:bg-th-hover transition">
+        <div class="font-mono text-[10px] uppercase text-th-muted">Elimdekilerle %100 Hazır</div>
+        <div class="font-mono text-xl font-semibold text-th-pos mt-1">{{ ready_count }}</div>
+    </a>
+    <a href="/meta?readiness=one_away" class="block p-3.5 sm:p-4 hover:bg-th-hover transition">
+        <div class="font-mono text-[10px] uppercase text-th-muted">1 Parça Eksik</div>
+        <div class="font-mono text-xl font-semibold text-th-warn mt-1">{{ one_away_count }}</div>
+    </a>
+</div>
+
+{% if total_meta == 0 %}
+<section class="bg-th-surface border border-th-border rounded-[3px] p-8 text-center space-y-3">
+    <p class="text-sm text-th-text font-medium">Henüz WBO Meta verisi senkronize edilmedi.</p>
+    <p class="text-xs text-th-muted max-w-md mx-auto">
+        Yukarıdaki <strong>WBO Meta Senkronize Et</strong> butonuna tıklayarak 4.000+ turnuvadan derlenen güncel komboları çekebilir ve elindeki parçalarla anında eşleştirebilirsin.
+    </p>
+</section>
+{% else %}
+
+<!-- Filtre & Hedef Turnuva Bölümü -->
+<section class="bg-th-surface border border-th-border rounded-[3px] mb-5">
+    <div class="p-3.5 sm:p-4 border-b border-th-border2 bg-th-surface2 space-y-3">
+        <!-- Hazırlık Sekmeleri + Hedef Turnuva -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex flex-nowrap overflow-x-auto bx-no-scrollbar gap-1.5 font-mono text-[11px]">
+                {% set r_tabs = [('all', 'Tümü', total_meta), ('ready', '%100 Hazır', ready_count), ('one_away', '1 Parça Eksik', one_away_count)] %}
+                {% for rkey, rlabel, rcnt in r_tabs %}
+                <a href="/meta?readiness={{ rkey }}&tier={{ selected_tier }}&line={{ selected_line }}&sort={{ selected_sort }}&q={{ q | urlencode }}"
+                   class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded-[2px] border transition {% if selected_readiness == rkey %}bg-th-accent text-th-accent-fg border-th-accent font-semibold{% else %}bg-th-surface border-th-border text-th-muted hover:bg-th-surface3 hover:text-th-text{% endif %}">
+                    <span>{{ rlabel }}</span>
+                    <span class="text-[10px] opacity-75">{{ rcnt }}</span>
+                </a>
+                {% endfor %}
+            </div>
+
+            {% if tournaments %}
+            <div class="flex items-center gap-2 text-xs">
+                <label for="meta-target-tid" class="font-mono text-[10px] uppercase text-th-muted shrink-0">Hedef Turnuva:</label>
+                <select id="meta-target-tid" onchange="syncTargetTournament(this.value)"
+                    class="rounded-[2px] bg-th-surface border border-th-border px-2 py-1 text-xs text-th-text focus:border-th-accent focus:outline-none max-w-[210px]">
+                    {% for t in tournaments %}
+                    <option value="{{ t.id }}">{{ t.name }} ({{ t.event_date.strftime('%d.%m') }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Arama ve Alt Filtreler -->
+        <form method="get" action="/meta" class="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
+            <input type="hidden" name="readiness" value="{{ selected_readiness }}" />
+            <input type="text" name="q" value="{{ q }}" placeholder="Kombo veya parça ara (Wizard, Hexa, 1-60)..."
+                class="col-span-2 sm:flex-1 sm:min-w-[200px] rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
+            <select name="tier" onchange="this.form.submit()"
+                class="rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-xs font-mono text-th-text">
+                <option value="">Tüm Tier</option>
+                {% for tk in ['X', 'S', 'A', 'B', 'C'] %}
+                <option value="{{ tk }}" {% if selected_tier == tk %}selected{% endif %}>Tier {{ tk }}</option>
+                {% endfor %}
+            </select>
+            <select name="line" onchange="this.form.submit()"
+                class="rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-xs font-mono text-th-text">
+                <option value="">BX/UX + CX</option>
+                <option value="BX_UX" {% if selected_line == 'BX_UX' %}selected{% endif %}>BX / UX</option>
+                <option value="CX" {% if selected_line == 'CX' %}selected{% endif %}>CX</option>
+            </select>
+            <select name="sort" onchange="this.form.submit()"
+                class="rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-xs font-mono text-th-text">
+                <option value="rank" {% if selected_sort == 'rank' %}selected{% endif %}>Sıra: Meta Rank</option>
+                <option value="wins" {% if selected_sort == 'wins' %}selected{% endif %}>Sıra: En Çok 1.lik</option>
+                <option value="games" {% if selected_sort == 'games' %}selected{% endif %}>Sıra: En Çok Podyum</option>
+                <option value="conversion" {% if selected_sort == 'conversion' %}selected{% endif %}>Sıra: 1.lik %</option>
+            </select>
+            <button type="submit"
+                class="px-3.5 py-1.5 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold text-xs transition cursor-pointer">
+                Filtrele
+            </button>
+        </form>
+    </div>
+
+    {% if items %}
+    <!-- MOBİL KART LİSTESİ -->
+    <div class="sm:hidden divide-y divide-th-border2 tabular">
+        {% for item in items %}
+        {% set mc = item.combo %}
+        <div class="p-3.5 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    {% if mc.image_url %}
+                    <img src="{{ mc.image_url }}" alt="{{ mc.display_name }}" loading="lazy" referrerpolicy="no-referrer"
+                         data-lightbox-src="{{ mc.image_url }}" data-lightbox-title="{{ mc.display_name }}"
+                         class="bx-zoomable w-10 h-10 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 p-0.5" />
+                    {% endif %}
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                            {% if mc.tier %}
+                            <span class="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-[2px] {% if mc.tier == 'X' %}bg-th-accent text-th-accent-fg{% elif mc.tier == 'S' %}bx-badge-gold{% elif mc.tier == 'A' %}border border-th-border bg-th-surface3 text-th-text{% else %}border border-th-border text-th-muted{% endif %}">{{ mc.tier }}</span>
+                            {% endif %}
+                            <span class="font-semibold text-sm text-th-text truncate">{{ mc.display_name }}</span>
+                        </div>
+                        <div class="font-mono text-[11px] text-th-muted mt-0.5">
+                            {{ mc.wins }} 1.lik · {{ mc.games }} podyum · %{{ mc.conversion }}
+                            {% if item.est_weight is not none %} · {% if not item.weight_complete %}~{% endif %}{{ '%.1f'|format(item.est_weight) }}g{% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% if item.readiness == 'ready' %}
+                <span class="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] bg-th-win text-white shrink-0">HAZIR</span>
+                {% elif item.readiness == 'one_away' %}
+                <span class="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] border border-th-warn text-th-warn shrink-0">1 EKSİK</span>
+                {% endif %}
+            </div>
+
+            <div class="flex flex-wrap gap-1 font-mono text-[10px]">
+                {% for part in item.parts %}
+                <span class="px-1.5 py-0.5 rounded-[2px] border {% if part.owned %}border-th-accent bg-th-surface2 text-th-text font-semibold{% else %}border-dashed border-th-border text-th-dim{% endif %}">
+                    {{ part.label }}{% if part.owned %} ✓{% endif %}
+                </span>
+                {% endfor %}
+            </div>
+
+            {% if tournaments %}
+            <form action="/meta/{{ mc.id }}/add-to-tournament" method="post" class="pt-0.5">
+                <input type="hidden" name="tournament_id" value="{{ tournaments[0].id }}" data-meta-tid-input="1" />
+                <button type="submit"
+                    class="w-full py-1.5 rounded-[2px] border border-th-border bg-th-surface2 hover:bg-th-accent hover:text-th-accent-fg hover:border-th-accent font-mono text-[11px] font-semibold text-th-text transition cursor-pointer">
+                    + Seçili Turnuvaya Ekle
+                </button>
+            </form>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+
+    <!-- MASAÜSTÜ TABLO -->
+    <div class="hidden sm:block overflow-x-auto">
+        <table class="w-full text-sm text-left border-collapse tabular">
+            <thead class="bg-th-surface2 border-b border-th-border2 font-mono text-[11px] uppercase text-th-muted">
+                <tr>
+                    <th class="px-3 py-2 font-medium text-center w-14">Tier</th>
+                    <th class="px-4 py-2 font-medium">Kombo & Parçalar</th>
+                    <th class="px-3 py-2 font-medium">Envanter</th>
+                    <th class="px-3 py-2 font-medium text-right">Ağırlık</th>
+                    <th class="px-3 py-2 font-medium text-right">Podyum</th>
+                    <th class="px-3 py-2 font-medium text-right">1.lik</th>
+                    <th class="px-3 py-2 font-medium text-right">1.lik %</th>
+                    {% if tournaments %}
+                    <th class="px-4 py-2 font-medium text-right">İşlem</th>
+                    {% endif %}
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-th-border2">
+                {% for item in items %}
+                {% set mc = item.combo %}
+                <tr class="hover:bg-th-hover transition-colors">
+                    <td class="px-3 py-2 text-center">
+                        {% if mc.tier %}
+                        <span class="inline-block font-mono text-xs font-bold px-2 py-0.5 rounded-[2px] {% if mc.tier == 'X' %}bg-th-accent text-th-accent-fg{% elif mc.tier == 'S' %}bx-badge-gold{% elif mc.tier == 'A' %}border border-th-border bg-th-surface3 text-th-text{% else %}border border-th-border text-th-muted{% endif %}">
+                            {{ mc.tier }}
+                        </span>
+                        {% else %}
+                        <span class="font-mono text-xs text-th-dim">—</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-4 py-2">
+                        <div class="flex items-center gap-2.5">
+                            {% if mc.image_url %}
+                            <img src="{{ mc.image_url }}" alt="{{ mc.display_name }}" loading="lazy" referrerpolicy="no-referrer"
+                                 data-lightbox-src="{{ mc.image_url }}" data-lightbox-title="{{ mc.display_name }}"
+                                 class="bx-zoomable w-9 h-9 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 p-0.5" />
+                            {% endif %}
+                            <div class="min-w-0">
+                                <div class="font-semibold text-th-text leading-tight">{{ mc.display_name }}</div>
+                                <div class="flex flex-wrap gap-1 mt-1 font-mono text-[10px]">
+                                    {% for part in item.parts %}
+                                    <span class="px-1.5 py-0 rounded-[2px] border {% if part.owned %}border-th-accent bg-th-surface2 text-th-text{% else %}border-dashed border-th-border text-th-dim{% endif %}"
+                                          title="{% if part.owned %}Envanterinde mevcut{% else %}Envanterinde yok{% endif %}">
+                                        {{ part.label }}
+                                    </span>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="px-3 py-2 font-mono text-xs whitespace-nowrap">
+                        {% if item.readiness == 'ready' %}
+                        <span class="px-1.5 py-0.5 rounded-[2px] bg-th-win text-white text-[11px] font-semibold">%100 Hazır</span>
+                        {% elif item.readiness == 'one_away' %}
+                        <span class="text-th-warn text-[11px]" title="Eksik: {{ item.missing[0] }}">1 Eksik: <strong>{{ item.missing[0] }}</strong></span>
+                        {% else %}
+                        <span class="text-th-dim text-[11px]">{{ item.missing_count }} eksik</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-3 py-2 font-mono text-xs text-right text-th-muted whitespace-nowrap">
+                        {% if item.est_weight is not none %}
+                            <span class="{% if item.weight_complete %}text-th-text{% else %}text-th-warn{% endif %}">
+                                {% if not item.weight_complete %}~{% endif %}{{ '%.2f'|format(item.est_weight) }}g
+                            </span>
+                        {% else %}—{% endif %}
+                    </td>
+                    <td class="px-3 py-2 font-mono text-xs text-right text-th-text">{{ mc.games }}</td>
+                    <td class="px-3 py-2 font-mono text-xs text-right font-semibold text-th-pos">{{ mc.wins }}</td>
+                    <td class="px-3 py-2 font-mono text-xs text-right text-th-text">%{{ mc.conversion }}</td>
+                    {% if tournaments %}
+                    <td class="px-4 py-2 text-right whitespace-nowrap">
+                        <form action="/meta/{{ mc.id }}/add-to-tournament" method="post" class="inline">
+                            <input type="hidden" name="tournament_id" value="{{ tournaments[0].id }}" data-meta-tid-input="1" />
+                            <button type="submit"
+                                class="px-2.5 py-1 rounded-[2px] border border-th-border bg-th-surface2 hover:bg-th-accent hover:text-th-accent-fg hover:border-th-accent font-mono text-[11px] font-semibold text-th-text transition cursor-pointer">
+                                + Ekle
+                            </button>
+                        </form>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if total_matched > items|length %}
+    <div class="px-4 py-2.5 border-t border-th-border2 bg-th-surface2 font-mono text-[11px] text-th-muted text-center">
+        Toplam {{ total_matched }} eşleşmeden ilk {{ items|length }} kombo gösteriliyor — daraltmak için arama veya filtre kullanabilirsin.
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="p-6 text-center text-sm text-th-muted">
+        Bu filtrelerle eşleşen meta kombo bulunamadı.
+    </div>
+    {% endif %}
+</section>
+{% endif %}
+
+<script>
+function syncTargetTournament(tid) {
+    localStorage.setItem('bx_meta_target_tid', tid);
+    document.querySelectorAll('input[data-meta-tid-input]').forEach(el => {
+        el.value = tid;
+    });
+}
+document.addEventListener('DOMContentLoaded', () => {
+    const sel = document.getElementById('meta-target-tid');
+    if (!sel) return;
+    const saved = localStorage.getItem('bx_meta_target_tid');
+    if (saved && Array.from(sel.options).some(o => o.value === saved)) {
+        sel.value = saved;
+    }
+    syncTargetTournament(sel.value);
+});
+</script>
+{% endblock %}
