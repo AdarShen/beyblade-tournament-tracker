@@ -3,15 +3,16 @@ import io
 import json
 from datetime import date, datetime, timezone
 from typing import Optional
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 import app.core as core
 from app.database import get_db
-from app.models import DeckCombo, DeckComboPart, Part, Round, Tournament
+from app.models import DeckCombo, DeckComboPart, Part, Round, RoundScore, Tournament
 
 router = APIRouter()
 
@@ -94,6 +95,8 @@ def analytics_page(
     part_acc: dict[int, dict] = {}
     combo_acc: dict[str, dict] = {}
     opp_acc: dict[str, dict] = {}
+    blade_bit_acc: dict[tuple[str, str], dict] = {}
+    ratchet_bit_acc: dict[tuple[str, str], dict] = {}
     overall_finishes_raw = _empty_finish_bucket()
 
     for t in tournaments:
@@ -205,6 +208,32 @@ def analytics_page(
                         p_entry["pos_rounds"] += pos_round
                         p_entry["neg_rounds"] += neg_round
 
+                # Parca Sinerji (Blade + Bit ve Ratchet + Bit)
+                role_parts = {dp.role: dp.part for dp in combo.parts if dp.part}
+                b_part = role_parts.get("blade") or role_parts.get("main_blade")
+                r_part = role_parts.get("ratchet")
+                bit_part = role_parts.get("bit")
+                if b_part and bit_part:
+                    s_key = (b_part.name, bit_part.name)
+                    sy = blade_bit_acc.setdefault(
+                        s_key,
+                        {"left": b_part.name, "right": bit_part.name, "taken": 0, "given": 0, "active_rounds": 0},
+                    )
+                    sy["taken"] += s.taken
+                    sy["given"] += s.given
+                    if active:
+                        sy["active_rounds"] += 1
+                if r_part and bit_part:
+                    s_key = (r_part.name, bit_part.name)
+                    sy = ratchet_bit_acc.setdefault(
+                        s_key,
+                        {"left": r_part.name, "right": bit_part.name, "taken": 0, "given": 0, "active_rounds": 0},
+                    )
+                    sy["taken"] += s.taken
+                    sy["given"] += s.given
+                    if active:
+                        sy["active_rounds"] += 1
+
     def finalize_entry(e: dict) -> dict:
         diff = e["taken"] - e["given"]
         pts_total = e["taken"] + e["given"]
@@ -239,6 +268,30 @@ def analytics_page(
         reverse=True,
     )
     overall_finishes = _summarize_finishes(overall_finishes_raw)
+
+    def _finalize_synergies(acc_map: dict[tuple[str, str], dict]) -> list[dict]:
+        rows = []
+        for e in acc_map.values():
+            diff = e["taken"] - e["given"]
+            pts_tot = e["taken"] + e["given"]
+            rows.append(
+                {
+                    "left": e["left"],
+                    "right": e["right"],
+                    "pair": f"{e['left']} + {e['right']}",
+                    "taken": e["taken"],
+                    "given": e["given"],
+                    "diff": diff,
+                    "active_rounds": e["active_rounds"],
+                    "diff_per_round": round(diff / e["active_rounds"], 2) if e["active_rounds"] > 0 else 0.0,
+                    "point_share": round((e["taken"] / pts_tot) * 100, 1) if pts_tot > 0 else 0.0,
+                }
+            )
+        rows.sort(key=lambda x: (x["diff"], x["point_share"], x["taken"]), reverse=True)
+        return rows[:8]
+
+    blade_bit_synergies = _finalize_synergies(blade_bit_acc)
+    ratchet_bit_synergies = _finalize_synergies(ratchet_bit_acc)
 
     all_part_stats = [finalize_entry(v) for v in part_acc.values()]
     combo_stats = sorted(
@@ -301,6 +354,8 @@ def analytics_page(
             "overall_finishes": overall_finishes,
             "part_stats": filtered_parts,
             "combo_stats": combo_stats,
+            "blade_bit_synergies": blade_bit_synergies,
+            "ratchet_bit_synergies": ratchet_bit_synergies,
             "opponent_stats": opponent_stats,
             "selected_category": category,
             "selected_tournament_id": selected_tid,
@@ -486,3 +541,206 @@ def export_scores_csv(db: Session = Depends(get_db)):
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.post("/import/json")
+async def import_backup_json(
+    backup_file: UploadFile = File(...),
+    include_tournaments: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
+):
+    raw_bytes = await backup_file.read()
+    if len(raw_bytes) > 10 * 1024 * 1024:
+        msg = "Yedek dosyası çok büyük (maks. 10 MB)."
+        return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
+
+    try:
+        payload = json.loads(raw_bytes.decode("utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("Kök nesne sözlük değil.")
+    except Exception:
+        msg = "Geçersiz JSON yedek dosyası."
+        return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
+
+    existing_parts = {
+        (p.name.lower(), p.category): p
+        for p in db.execute(select(Part)).scalars().all()
+    }
+    parts_by_lower_name: dict[str, Part] = {
+        p.name.lower(): p for p in existing_parts.values()
+    }
+
+    parts_updated = 0
+    parts_created = 0
+
+    for item in payload.get("parts") or []:
+        if not isinstance(item, dict):
+            continue
+        name = (item.get("name") or "").strip()
+        cat = (item.get("category") or "").strip()
+        if not name or cat not in core.CATEGORY_LABELS:
+            continue
+
+        img_raw = (item.get("image_url") or "").strip() or None
+        if img_raw and not core.is_safe_http_url(img_raw):
+            img_raw = None
+
+        weight_val = item.get("weight_g")
+        if weight_val is not None:
+            try:
+                weight_val = max(0.0, round(float(weight_val), 2))
+            except (TypeError, ValueError):
+                weight_val = None
+
+        key = (name.lower(), cat)
+        existing = existing_parts.get(key)
+        if existing is not None:
+            changed = False
+            if "owned" in item and bool(item["owned"]) != existing.owned:
+                existing.owned = bool(item["owned"])
+                changed = True
+            if weight_val is not None and existing.weight_g != weight_val:
+                existing.weight_g = weight_val
+                changed = True
+            if img_raw and not existing.image_url:
+                existing.image_url = img_raw
+                changed = True
+            if changed:
+                parts_updated += 1
+        else:
+            new_part = Part(
+                name=name,
+                category=cat,
+                line=item.get("line") if item.get("line") in {"BX", "UX", "CX", "UNKNOWN"} else "UNKNOWN",
+                weight_g=weight_val,
+                owned=bool(item.get("owned", False)),
+                source=(item.get("source") or "import")[:32],
+                wiki_title=(item.get("wiki_title") or None),
+                image_url=img_raw,
+            )
+            db.add(new_part)
+            db.flush()
+            existing_parts[key] = new_part
+            parts_by_lower_name.setdefault(name.lower(), new_part)
+            parts_created += 1
+
+    tournaments_created = 0
+    if include_tournaments == "1":
+        existing_tourneys = {
+            (t.name.lower(), t.event_date.isoformat())
+            for t in db.execute(select(Tournament)).scalars().all()
+        }
+        role_default_cat = {
+            "blade": "blade",
+            "lock_chip": "lock_chip",
+            "main_blade": "main_blade",
+            "over_blade": "over_blade",
+            "assist_blade": "assist_blade",
+            "ratchet": "ratchet",
+            "bit": "bit",
+        }
+
+        for t_item in payload.get("tournaments") or []:
+            if not isinstance(t_item, dict):
+                continue
+            t_name = (t_item.get("name") or "").strip()
+            t_date_str = (t_item.get("event_date") or "").strip()
+            if not t_name:
+                continue
+            try:
+                t_date = date.fromisoformat(t_date_str) if t_date_str else date.today()
+            except ValueError:
+                t_date = date.today()
+
+            t_key = (t_name.lower(), t_date.isoformat())
+            if t_key in existing_tourneys:
+                continue
+
+            new_t = Tournament(
+                name=t_name,
+                event_date=t_date,
+                format_type=(t_item.get("format_type") or "3on3")[:32],
+                placement=(t_item.get("placement") or None),
+                notes=(t_item.get("notes") or None),
+            )
+            db.add(new_t)
+            db.flush()
+            existing_tourneys.add(t_key)
+            tournaments_created += 1
+
+            combo_id_map: dict[int, int] = {}
+            for idx, c_item in enumerate(t_item.get("combos") or [], start=1):
+                if not isinstance(c_item, dict):
+                    continue
+                new_c = DeckCombo(
+                    tournament_id=new_t.id,
+                    slot_order=int(c_item.get("slot_order") or idx),
+                    line_type=c_item.get("line_type") if c_item.get("line_type") in {"BX_UX", "CX"} else "BX_UX",
+                    display_name=(c_item.get("display_name") or f"Kombo {idx}")[:200],
+                )
+                db.add(new_c)
+                db.flush()
+                if c_item.get("id") is not None:
+                    combo_id_map[int(c_item["id"])] = new_c.id
+
+                seen_roles: set[str] = set()
+                for dp_item in c_item.get("parts") or []:
+                    if not isinstance(dp_item, dict):
+                        continue
+                    role = (dp_item.get("role") or "").strip()
+                    p_name = (dp_item.get("part_name") or "").strip()
+                    if not role or not p_name or role in seen_roles:
+                        continue
+                    seen_roles.add(role)
+                    cat = role_default_cat.get(role, "blade")
+                    p_obj = existing_parts.get((p_name.lower(), cat)) or parts_by_lower_name.get(p_name.lower())
+                    if p_obj is None:
+                        p_obj = Part(name=p_name, category=cat, owned=False, source="import")
+                        db.add(p_obj)
+                        db.flush()
+                        existing_parts[(p_name.lower(), cat)] = p_obj
+                        parts_by_lower_name[p_name.lower()] = p_obj
+                    db.add(DeckComboPart(deck_combo_id=new_c.id, part_id=p_obj.id, role=role))
+
+            for r_idx, r_item in enumerate(t_item.get("rounds") or [], start=1):
+                if not isinstance(r_item, dict):
+                    continue
+                new_r = Round(
+                    tournament_id=new_t.id,
+                    round_order=int(r_item.get("round_order") or r_idx),
+                    label=(r_item.get("label") or f"Tur {r_idx}")[:64],
+                    is_win=bool(r_item.get("is_win", True)),
+                    opponent=(r_item.get("opponent") or None),
+                )
+                db.add(new_r)
+                db.flush()
+                for s_item in r_item.get("scores") or []:
+                    if not isinstance(s_item, dict):
+                        continue
+                    old_cid = s_item.get("deck_combo_id")
+                    mapped_cid = combo_id_map.get(int(old_cid)) if old_cid is not None else None
+                    if not mapped_cid:
+                        continue
+                    db.add(
+                        RoundScore(
+                            round_id=new_r.id,
+                            deck_combo_id=mapped_cid,
+                            taken=max(0, int(s_item.get("taken") or 0)),
+                            given=max(0, int(s_item.get("given") or 0)),
+                            spin_taken=max(0, int(s_item.get("spin_taken") or 0)),
+                            over_taken=max(0, int(s_item.get("over_taken") or 0)),
+                            burst_taken=max(0, int(s_item.get("burst_taken") or 0)),
+                            xtreme_taken=max(0, int(s_item.get("xtreme_taken") or 0)),
+                            spin_given=max(0, int(s_item.get("spin_given") or 0)),
+                            over_given=max(0, int(s_item.get("over_given") or 0)),
+                            burst_given=max(0, int(s_item.get("burst_given") or 0)),
+                            xtreme_given=max(0, int(s_item.get("xtreme_given") or 0)),
+                        )
+                    )
+
+    db.commit()
+    msg = (
+        f"Yedek geri yüklendi: {parts_updated} parça güncellendi, "
+        f"{parts_created} yeni parça, {tournaments_created} yeni turnuva eklendi."
+    )
+    return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)

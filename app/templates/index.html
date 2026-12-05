@@ -83,9 +83,29 @@
     <!-- Sağ: Kayıtlı Turnuvalar ve Kombo Özeti -->
     <div class="lg:col-span-8 space-y-6">
         <section class="bg-th-surface border border-th-border rounded-[3px]">
-            <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex items-center justify-between">
-                <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Turnuva Kayıtları</h2>
-                <span class="font-mono text-[11px] text-th-muted">{{ tournament_cards|length }} kayıt</span>
+            <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Turnuva Kayıtları</h2>
+                    <span class="font-mono text-[11px] text-th-muted">{{ tournament_cards|length }}{% if total_tournaments_count != tournament_cards|length %} / {{ total_tournaments_count }}{% endif %} kayıt</span>
+                </div>
+                {% if total_tournaments_count > 0 %}
+                <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-[11px] font-mono shrink-0">
+                        {% for fkey, flbl in [('', 'Tümü'), ('3on3', '3on3'), ('1v1', '1v1'), ('Limited', 'Limited')] %}
+                        <a href="/?fmt={{ fkey }}&q={{ q | urlencode }}"
+                           class="px-2 py-1 {% if not loop.first %}border-l border-th-border{% endif %} {% if selected_fmt == fkey %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
+                            {{ flbl }}
+                        </a>
+                        {% endfor %}
+                    </div>
+                    <form method="get" action="/" class="flex-1 flex gap-1.5">
+                        {% if selected_fmt %}<input type="hidden" name="fmt" value="{{ selected_fmt }}" />{% endif %}
+                        <input type="text" name="q" value="{{ q }}" placeholder="Turnuva, derece veya kombo ara..."
+                            class="flex-1 min-w-0 rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1 text-xs text-th-text focus:border-th-accent focus:outline-none" />
+                        <button type="submit" class="px-2.5 py-1 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 font-mono text-[11px] text-th-text cursor-pointer">Ara</button>
+                    </form>
+                </div>
+                {% endif %}
             </div>
             {% if tournament_cards %}
             <!-- Mobil Kart Listesi -->

@@ -22,6 +22,18 @@
                 <p class="text-xs text-th-muted leading-relaxed">
                     Elindeki parçaları işaretle ve tarttığın gramajları gir. Değerler anında kaydedilir ve kombo kurarken toplam ağırlık olarak hesaplanır.
                 </p>
+
+                <!-- Tartım İlerlemesi -->
+                <div class="p-2.5 rounded-[2px] bg-th-surface2 border border-th-border2 space-y-1.5">
+                    <div class="flex items-center justify-between font-mono text-[11px]">
+                        <span class="text-th-muted">Elimdekilerin Tartımı</span>
+                        <span class="font-semibold text-th-text">{{ owned_weighed }} / {{ total_owned }} <span class="text-th-muted font-normal">(%{{ owned_weigh_pct }})</span></span>
+                    </div>
+                    <div class="h-1.5 w-full bg-th-surface3 overflow-hidden rounded-[2px]">
+                        <div class="h-full bg-th-accent" style="width: {{ owned_weigh_pct }}%;"></div>
+                    </div>
+                </div>
+
                 <button type="button"
                     hx-post="/parts/sync-wiki"
                     hx-target="#wiki-sync-status"
@@ -44,17 +56,36 @@
                 <div id="wiki-sync-status"></div>
                 {% endif %}
 
-                <div class="pt-2 border-t border-th-border2 grid grid-cols-2 gap-2 font-mono text-[11px]">
-                    <a href="/export/json"
-                       class="inline-flex items-center justify-center gap-1.5 py-1.5 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 text-th-muted hover:text-th-text transition">
-                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
-                        <span>JSON Yedek</span>
-                    </a>
-                    <a href="/export/csv"
-                       class="inline-flex items-center justify-center gap-1.5 py-1.5 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 text-th-muted hover:text-th-text transition">
-                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
-                        <span>CSV Skorlar</span>
-                    </a>
+                <div class="pt-2 border-t border-th-border2 space-y-2 font-mono text-[11px]">
+                    <div class="grid grid-cols-2 gap-2">
+                        <a href="/export/json"
+                           class="inline-flex items-center justify-center gap-1.5 py-1.5 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 text-th-muted hover:text-th-text transition">
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+                            <span>JSON Yedek</span>
+                        </a>
+                        <a href="/export/csv"
+                           class="inline-flex items-center justify-center gap-1.5 py-1.5 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 text-th-muted hover:text-th-text transition">
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+                            <span>CSV Skorlar</span>
+                        </a>
+                    </div>
+                    <details class="rounded-[2px] border border-th-border2 bg-th-surface2">
+                        <summary class="px-2.5 py-1.5 text-th-muted hover:text-th-text cursor-pointer select-none">
+                            JSON Yedekten Geri Yükle
+                        </summary>
+                        <form action="/import/json" method="post" enctype="multipart/form-data" class="p-2.5 pt-1.5 space-y-2 border-t border-th-border2 font-sans">
+                            <input type="file" name="backup_file" accept=".json,application/json" required
+                                class="w-full text-[11px] text-th-muted file:mr-2 file:py-1 file:px-2 file:rounded-[2px] file:border file:border-th-border file:bg-th-surface file:text-th-text file:font-mono file:text-[10px] file:cursor-pointer" />
+                            <label class="flex items-center gap-1.5 text-[11px] text-th-muted cursor-pointer">
+                                <input type="checkbox" name="include_tournaments" value="1" checked class="accent-th-accent" />
+                                <span>Turnuva kayıtlarını da geri yükle</span>
+                            </label>
+                            <button type="submit"
+                                class="w-full py-1.5 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold text-xs transition cursor-pointer">
+                                Yedeği İçe Aktar
+                            </button>
+                        </form>
+                    </details>
                 </div>
             </div>
         </section>
@@ -133,12 +164,17 @@
 
                     <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-xs font-mono">
                         <a href="/parts?q={{ q | urlencode }}&category={{ selected_category | urlencode }}"
-                           class="px-2.5 py-1 {% if not owned_only %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
+                           class="px-2 py-1 {% if not owned_only and not unweighed %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
                             Tümü
                         </a>
                         <a href="/parts?q={{ q | urlencode }}&category={{ selected_category | urlencode }}&owned_only=1"
-                           class="px-2.5 py-1 border-l border-th-border {% if owned_only %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
+                           class="px-2 py-1 border-l border-th-border {% if owned_only and not unweighed %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
                             Elimdekiler
+                        </a>
+                        <a href="/parts?q={{ q | urlencode }}&category={{ selected_category | urlencode }}&owned_only=1&unweighed=1"
+                           class="px-2 py-1 border-l border-th-border {% if unweighed %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}"
+                           title="Elimde olup gramajı girilmemiş parçalar">
+                            Tartılmamış
                         </a>
                     </div>
                 </div>
@@ -158,6 +194,7 @@
 
             <form method="get" action="/parts" class="flex flex-wrap gap-2">
                 {% if owned_only %}<input type="hidden" name="owned_only" value="1" />{% endif %}
+                {% if unweighed %}<input type="hidden" name="unweighed" value="1" />{% endif %}
                 <input type="text" name="q" value="{{ q }}" placeholder="Parça ara (Wizard, 9-60, Rush)..."
                     class="flex-1 min-w-[180px] rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 <select name="category" onchange="this.form.submit()"

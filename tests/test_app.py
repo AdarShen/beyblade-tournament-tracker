@@ -17,7 +17,7 @@ import app.database as db_module
 import app.main as main_module
 from app.database import Base, get_db
 from app.meta_sync import parse_beywatch_payload
-from app.models import DeckCombo, MetaCombo, MetaSyncInfo, Part, Round, RoundScore, Tournament
+from app.models import DeckCombo, MetaCombo, MetaSyncInfo, Part, Round, RoundScore, SparringSession, Tournament
 
 
 def tearDownModule() -> None:
@@ -730,6 +730,146 @@ class BeybladeTrackerTests(unittest.TestCase):
             self.assertEqual(new_t.name, "Auto Meta 3on3")
             new_combos = db.query(DeckCombo).filter_by(tournament_id=new_tid).all()
             self.assertEqual(len(new_combos), 2)
+
+    def test_sparring_synergy_filters_and_json_restore(self) -> None:
+        # 1. Sparring session CRUD + finish counters
+        r_sp_create = self.client.post(
+            "/sparring",
+            data={"combo_a": "Wizard Rod 9-60B", "combo_b": "Phoenix Wing 3-60R", "notes": "10 mac testi"},
+            follow_redirects=False,
+        )
+        self.assertEqual(r_sp_create.status_code, 303)
+        with self.SessionTesting() as db:
+            sp_id = db.query(SparringSession).one().id
+
+        r_a = self.client.post(
+            f"/sparring/{sp_id}/finish",
+            data={"side": "a", "finish_type": "xtreme", "delta": "1"},
+        )
+        self.assertEqual(r_a.status_code, 200)
+        self.assertEqual(r_a.json()["a"]["pts"], 3)
+        self.assertEqual(r_a.json()["total_matches"], 1)
+
+        r_b = self.client.post(
+            f"/sparring/{sp_id}/finish",
+            data={"side": "b", "finish_type": "burst", "delta": "1"},
+        )
+        self.assertEqual(r_b.json()["b"]["pts"], 2)
+        self.assertEqual(r_b.json()["a"]["win_pct"], 50.0)
+
+        sp_html = self.client.get("/sparring").text
+        self.assertIn("Wizard Rod 9-60B", sp_html)
+        self.assertIn("10 mac testi", sp_html)
+
+        self.client.post(f"/sparring/{sp_id}/delete", follow_redirects=False)
+        with self.SessionTesting() as db:
+            self.assertIsNone(db.get(SparringSession, sp_id))
+
+        # 2. Inventory unweighed filter
+        with self.SessionTesting() as db:
+            db.add(Part(name="Unweighed Bit", category="bit", line="UX", weight_g=None, owned=True))
+            db.commit()
+        r_unw = self.client.get("/parts", params={"owned_only": "1", "unweighed": "1"})
+        self.assertEqual(r_unw.status_code, 200)
+        self.assertIn("Unweighed Bit", r_unw.text)
+        self.assertNotIn("Wizard Rod", r_unw.text)
+
+        # 3. Home format & search filters + Analytics Synergies
+        tid1 = int(
+            self.client.post(
+                "/tournaments",
+                data={"name": "Alpha 3on3", "event_date": "2026-12-05", "format_type": "3on3"},
+                follow_redirects=False,
+            ).headers["location"].rsplit("/", 1)[-1]
+        )
+        self.client.post(
+            "/tournaments",
+            data={"name": "Beta Duel", "event_date": "2026-12-06", "format_type": "1v1"},
+            follow_redirects=False,
+        )
+        r_fmt = self.client.get("/", params={"fmt": "1v1"})
+        self.assertIn("Beta Duel", r_fmt.text)
+        self.assertNotIn("Alpha 3on3", r_fmt.text)
+
+        # Add combo + round + score in tid1 to populate Synergy tables
+        self.client.post(
+            f"/tournaments/{tid1}/combos",
+            data={"line_type": "BX_UX", "blade_name": "Wizard Rod", "ratchet_name": "9-60", "bit_name": "Ball"},
+        )
+        self.client.post(f"/tournaments/{tid1}/rounds", data={"label": "Swiss 1", "result": "win"})
+        with self.SessionTesting() as db:
+            cid = db.query(DeckCombo).filter_by(tournament_id=tid1).one().id
+            rid = db.query(Round).filter_by(tournament_id=tid1).one().id
+        self.client.post(
+            f"/tournaments/{tid1}/scores",
+            data={"round_id": str(rid), "combo_id": str(cid), "field": "taken", "value": "3"},
+        )
+        an_html = self.client.get("/analytics").text
+        self.assertIn("Blade + Bit Sinerjileri", an_html)
+        self.assertIn("Wizard Rod + Ball", an_html)
+        self.assertIn("9-60 + Ball", an_html)
+
+        # 4. JSON Backup Restore (idempotent merge)
+        backup_payload = {
+            "parts": [
+                {"name": "Unweighed Bit", "category": "bit", "line": "UX", "weight_g": 2.45, "owned": True},
+                {"name": "Imported Blade", "category": "blade", "line": "UX", "weight_g": 36.8, "owned": True},
+            ],
+            "tournaments": [
+                {
+                    "name": "Restored Cup",
+                    "event_date": "2026-11-20",
+                    "format_type": "3on3",
+                    "placement": "1. Lik",
+                    "combos": [
+                        {
+                            "id": 99,
+                            "slot_order": 1,
+                            "line_type": "BX_UX",
+                            "display_name": "Imported Blade 9-60 Ball",
+                            "parts": [
+                                {"role": "blade", "part_name": "Imported Blade"},
+                                {"role": "ratchet", "part_name": "9-60"},
+                                {"role": "bit", "part_name": "Ball"},
+                            ],
+                        }
+                    ],
+                    "rounds": [
+                        {
+                            "round_order": 1,
+                            "label": "Final",
+                            "is_win": True,
+                            "opponent": "Rakip",
+                            "scores": [{"deck_combo_id": 99, "taken": 4, "given": 1, "xtreme_taken": 1, "spin_taken": 1}],
+                        }
+                    ],
+                }
+            ],
+        }
+        raw_json = json.dumps(backup_payload).encode("utf-8")
+        r_imp1 = self.client.post(
+            "/import/json",
+            data={"include_tournaments": "1"},
+            files={"backup_file": ("backup.json", raw_json, "application/json")},
+            follow_redirects=True,
+        )
+        self.assertEqual(r_imp1.status_code, 200)
+        self.assertIn("1 yeni turnuva eklendi", r_imp1.text)
+
+        # Importing same backup again must not duplicate Restored Cup
+        r_imp2 = self.client.post(
+            "/import/json",
+            data={"include_tournaments": "1"},
+            files={"backup_file": ("backup.json", raw_json, "application/json")},
+            follow_redirects=True,
+        )
+        self.assertIn("0 yeni turnuva eklendi", r_imp2.text)
+
+        with self.SessionTesting() as db:
+            restored_bit = db.query(Part).filter_by(name="Unweighed Bit").one()
+            self.assertEqual(restored_bit.weight_g, 2.45)
+            restored_t = db.query(Tournament).filter_by(name="Restored Cup").one()
+            self.assertEqual(restored_t.placement, "1. Lik")
 
 
 if __name__ == "__main__":

@@ -54,6 +54,11 @@
                     <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
                     <span>WBO Meta</span>
                 </a>
+                <a href="/sparring"
+                   class="bx-nav-link h-full hidden sm:inline-flex items-center gap-1.5 transition {% if path.startswith('/sparring') %}is-active{% endif %}">
+                    <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" x2="19" y1="19" y2="13"/><line x1="16" x2="20" y1="16" y2="20"/><line x1="19" x2="21" y1="21" y2="19"/></svg>
+                    <span>Test</span>
+                </a>
                 <a href="/parts"
                    class="bx-nav-link h-full hidden sm:inline-flex items-center gap-1.5 transition {% if path.startswith('/parts') %}is-active{% endif %}">
                     <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
@@ -98,7 +103,7 @@
 
     <!-- Mobil Alt Navigasyon Çubuğu -->
     <nav class="bx-mobile-nav sm:hidden fixed bottom-0 inset-x-0 z-30">
-        <div class="grid grid-cols-4 h-14">
+        <div class="grid grid-cols-5 h-14">
             <a href="/" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-mono transition"
                style="color: {% if path == '/' or path.startswith('/tournaments') %}var(--hdr-active){% else %}var(--hdr-muted){% endif %};">
                 <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
@@ -113,6 +118,11 @@
                style="color: {% if path.startswith('/meta') %}var(--hdr-active){% else %}var(--hdr-muted){% endif %};">
                 <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
                 <span>Meta</span>
+            </a>
+            <a href="/sparring" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-mono transition"
+               style="color: {% if path.startswith('/sparring') %}var(--hdr-active){% else %}var(--hdr-muted){% endif %};">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" x2="19" y1="19" y2="13"/><line x1="16" x2="20" y1="16" y2="20"/><line x1="19" x2="21" y1="21" y2="19"/></svg>
+                <span>Test</span>
             </a>
             <a href="/parts" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-mono transition"
                style="color: {% if path.startswith('/parts') %}var(--hdr-active){% else %}var(--hdr-muted){% endif %};">

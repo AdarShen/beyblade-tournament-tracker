@@ -15,7 +15,12 @@ router = APIRouter()
 
 
 @router.get("/", response_class=HTMLResponse)
-def home(request: Request, db: Session = Depends(get_db)):
+def home(
+    request: Request,
+    q: str = "",
+    fmt: str = "",
+    db: Session = Depends(get_db),
+):
     tournaments = (
         db.execute(
             select(Tournament)
@@ -31,7 +36,7 @@ def home(request: Request, db: Session = Depends(get_db)):
         .all()
     )
 
-    tournament_cards = []
+    all_cards = []
     career_rounds = 0
     career_wins = 0
     career_taken = 0
@@ -46,7 +51,7 @@ def home(request: Request, db: Session = Depends(get_db)):
         career_wins += wins
         career_taken += taken
         career_given += given
-        tournament_cards.append(
+        all_cards.append(
             {
                 "tournament": t,
                 "wins": wins,
@@ -61,6 +66,22 @@ def home(request: Request, db: Session = Depends(get_db)):
                 ],
             }
         )
+
+    fmt_clean = fmt.strip()
+    q_clean = q.strip().lower()
+    tournament_cards = all_cards
+    if fmt_clean:
+        tournament_cards = [
+            c for c in tournament_cards if c["tournament"].format_type.lower() == fmt_clean.lower()
+        ]
+    if q_clean:
+        tournament_cards = [
+            c
+            for c in tournament_cards
+            if q_clean in c["tournament"].name.lower()
+            or q_clean in (c["tournament"].placement or "").lower()
+            or any(q_clean in ct["name"].lower() for ct in c["combo_thumbs"])
+        ]
 
     combo_stats_rows = db.execute(
         select(
@@ -108,11 +129,14 @@ def home(request: Request, db: Session = Depends(get_db)):
         name="index.html",
         context={
             "tournament_cards": tournament_cards,
+            "total_tournaments_count": len(all_cards),
             "combo_stats": combo_stats_rows,
             "max_combo_abs_diff": max_combo_abs_diff,
             "career": career,
             "total_parts": total_parts,
             "owned_parts": owned_parts,
+            "q": q,
+            "selected_fmt": fmt_clean,
             "today": date.today().isoformat(),
         },
     )

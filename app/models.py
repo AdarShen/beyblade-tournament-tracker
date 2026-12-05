@@ -168,3 +168,21 @@ class MetaSyncInfo(Base):
     combo_slots_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_event_date: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     synced_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow_naive, nullable=False)
+
+
+class SparringSession(Base):
+    __tablename__ = "sparring_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    combo_a: Mapped[str] = mapped_column(String(200), nullable=False)
+    combo_b: Mapped[str] = mapped_column(String(200), nullable=False)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    a_spin: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    a_over: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    a_burst: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    a_xtreme: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    b_spin: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    b_over: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    b_burst: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    b_xtreme: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow_naive, nullable=False)

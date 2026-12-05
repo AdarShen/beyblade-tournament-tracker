@@ -246,6 +246,7 @@
             </thead>
             <tbody class="divide-y divide-th-border2">
                 {% for combo in tournament.combos %}
+                {% set combo_row_idx = loop.index0 %}
                 {% set ctot = combo_totals[combo.id] %}
                 {% set cw = combo_weights[combo.id] %}
                 {% set cimg = combo_thumbs[combo.id] %}
@@ -322,6 +323,8 @@
                     <td class="p-1 text-center border-r border-th-border2 align-middle">
                         <input type="number" inputmode="numeric" min="0" name="value" value="{{ t_val }}"
                             data-score-input="1"
+                            data-row-idx="{{ combo_row_idx }}"
+                            data-col-key="{{ r.id }}-taken"
                             data-round-id="{{ r.id }}"
                             data-round-label="{{ r.label }}"
                             data-combo-id="{{ combo.id }}"
@@ -332,6 +335,7 @@
                             data-fin-burst="{{ bt }}"
                             data-fin-xtreme="{{ xt }}"
                             oninput="syncScoreHeat(this)"
+                            onkeydown="handleScoreGridKey(event, this)"
                             onclick="onScoreCellActivate(this)"
                             onfocus="onScoreCellFocus(this)"
                             hx-post="/tournaments/{{ tournament.id }}/scores"
@@ -346,6 +350,8 @@
                     <td class="p-1 text-center border-r border-th-border align-middle">
                         <input type="number" inputmode="numeric" min="0" name="value" value="{{ g_val }}"
                             data-score-input="1"
+                            data-row-idx="{{ combo_row_idx }}"
+                            data-col-key="{{ r.id }}-given"
                             data-round-id="{{ r.id }}"
                             data-round-label="{{ r.label }}"
                             data-combo-id="{{ combo.id }}"
@@ -356,6 +362,7 @@
                             data-fin-burst="{{ bg }}"
                             data-fin-xtreme="{{ xg }}"
                             oninput="syncScoreHeat(this)"
+                            onkeydown="handleScoreGridKey(event, this)"
                             onclick="onScoreCellActivate(this)"
                             onfocus="onScoreCellFocus(this)"
                             hx-post="/tournaments/{{ tournament.id }}/scores"
@@ -696,6 +703,19 @@ const COMBO_DATA = {
     },
     {% endfor %}
 };
+
+function handleScoreGridKey(e, input) {
+    if (e.key !== 'Enter' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const curRow = parseInt(input.dataset.rowIdx, 10);
+    const colKey = input.dataset.colKey;
+    const step = (e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey)) ? -1 : 1;
+    const target = document.querySelector(`input[data-score-input][data-col-key="${colKey}"][data-row-idx="${curRow + step}"]`);
+    if (target) {
+        target.focus();
+        target.select();
+    }
+}
 
 function toggleTournamentEdit() {
     const panel = document.getElementById('tournament-edit-panel');

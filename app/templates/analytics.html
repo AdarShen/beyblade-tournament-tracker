@@ -342,6 +342,52 @@
     {% endif %}
 </section>
 
+<!-- Parça Sinerjileri (Blade + Bit & Ratchet + Bit) -->
+{% if blade_bit_synergies or ratchet_bit_synergies %}
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+    {% for syn_title, syn_rows in [('Blade + Bit Sinerjileri', blade_bit_synergies), ('Ratchet + Bit Sinerjileri', ratchet_bit_synergies)] %}
+    <section class="bg-th-surface border border-th-border rounded-[3px]">
+        <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex items-center justify-between">
+            <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">{{ syn_title }}</h2>
+            <span class="font-mono text-[10px] text-th-muted">İlk {{ syn_rows|length }} ikili</span>
+        </div>
+        {% if syn_rows %}
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left border-collapse tabular">
+                <thead class="bg-th-surface2 border-b border-th-border2 font-mono text-[10px] uppercase text-th-muted">
+                    <tr>
+                        <th class="px-4 py-2 font-medium">İkili</th>
+                        <th class="px-3 py-2 font-medium text-right">Tur</th>
+                        <th class="px-3 py-2 font-medium text-right">Diff</th>
+                        <th class="px-3 py-2 font-medium text-right">Diff/Tur</th>
+                        <th class="px-4 py-2 font-medium text-right">Puan %</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-th-border2">
+                    {% for row in syn_rows %}
+                    <tr class="hover:bg-th-hover transition-colors">
+                        <td class="px-4 py-2 font-medium text-th-text text-xs sm:text-sm">{{ row.pair }}</td>
+                        <td class="px-3 py-2 font-mono text-xs text-right text-th-muted">{{ row.active_rounds }}</td>
+                        <td class="px-3 py-2 font-mono text-xs font-semibold text-right {% if row.diff > 0 %}text-th-pos{% elif row.diff < 0 %}text-th-neg{% else %}text-th-dim{% endif %}">
+                            {% if row.diff > 0 %}+{% endif %}{{ row.diff }}
+                        </td>
+                        <td class="px-3 py-2 font-mono text-xs text-right {% if row.diff_per_round > 0 %}text-th-pos{% elif row.diff_per_round < 0 %}text-th-neg{% else %}text-th-dim{% endif %}">
+                            {% if row.diff_per_round > 0 %}+{% endif %}{{ '%.2f'|format(row.diff_per_round) }}
+                        </td>
+                        <td class="px-4 py-2 font-mono text-xs text-right text-th-text">%{{ row.point_share }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="p-4 text-xs text-th-muted">Kayıtlı veri yok.</p>
+        {% endif %}
+    </section>
+    {% endfor %}
+</div>
+{% endif %}
+
 <!-- Rakip Bazlı (Head-to-Head) Analitik -->
 <section class="bg-th-surface border border-th-border rounded-[3px]">
     <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex items-center justify-between">

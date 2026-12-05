@@ -86,6 +86,7 @@ def parts_catalog(
     q: str = "",
     category: str = "",
     owned_only: str = "",
+    unweighed: str = "",
     msg: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
@@ -101,11 +102,15 @@ def parts_catalog(
         stmt = stmt.where(Part.category == cat)
     if owned_only == "1":
         stmt = stmt.where(Part.owned.is_(True))
+    if unweighed == "1":
+        stmt = stmt.where(Part.weight_g.is_(None))
 
     parts = db.execute(stmt.order_by(Part.owned.desc(), Part.category.asc(), Part.name.asc())).scalars().all()
-    all_cat_rows = db.execute(select(Part.category, Part.owned)).all()
+    all_cat_rows = db.execute(select(Part.category, Part.owned, Part.weight_g)).all()
     total_all = len(all_cat_rows)
-    total_owned = sum(1 for _, ow in all_cat_rows if ow)
+    total_owned = sum(1 for _, ow, _ in all_cat_rows if ow)
+    owned_weighed = sum(1 for _, ow, wg in all_cat_rows if ow and wg is not None)
+    owned_weigh_pct = round((owned_weighed / total_owned) * 100, 1) if total_owned > 0 else 0.0
 
     cat_counts: dict[str, dict[str, int]] = {
         "all": {"owned": total_owned, "total": total_all},
@@ -117,7 +122,7 @@ def parts_catalog(
     for c_key in core.CATEGORY_LABELS:
         cat_counts.setdefault(c_key, {"owned": 0, "total": 0})
 
-    for c_name, ow in all_cat_rows:
+    for c_name, ow, _ in all_cat_rows:
         if c_name in cat_counts:
             cat_counts[c_name]["total"] += 1
             if ow:
@@ -144,8 +149,11 @@ def parts_catalog(
             "q": q,
             "selected_category": cat,
             "owned_only": owned_only == "1",
+            "unweighed": unweighed == "1",
             "total_owned": total_owned,
             "total_all": total_all,
+            "owned_weighed": owned_weighed,
+            "owned_weigh_pct": owned_weigh_pct,
             "cat_counts": cat_counts,
             "category_labels": core.CATEGORY_LABELS,
             "used_part_ids": used_part_ids,

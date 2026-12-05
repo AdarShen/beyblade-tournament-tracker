@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block title %}Sparring Test | BX // LEDGER{% endblock %}
+
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 mb-5 border-b border-th-border">
+    <div>
+        <h1 class="text-xl font-bold tracking-tight text-th-text">Evde Test / Sparring Modu</h1>
+        <p class="text-xs text-th-muted mt-1">
+            Resmi turnuva istatistiklerini etkilemeden iki komboyu karşılaştır ve finish dağılımını ölç.
+        </p>
+    </div>
+    <div class="font-mono text-xs text-th-muted">
+        {{ total_sessions }} test seansı · {{ total_matches_all }} maç
+    </div>
+</div>
+
+<!-- Yeni Test Seansı -->
+<section class="bg-th-surface border border-th-border rounded-[3px] mb-6">
+    <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2">
+        <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Yeni Eşleşme Testi Başlat</h2>
+    </div>
+    <form action="/sparring" method="post" class="p-4 space-y-3">
+        <div class="grid grid-cols-1 md:grid-cols-11 gap-3 items-end">
+            <div class="md:col-span-4">
+                <label class="block text-xs font-medium text-th-muted mb-1">Kombo A (Sol)</label>
+                <input type="text" list="sparring-combo-list" name="combo_a" required placeholder="Wizard Rod 9-60 Ball"
+                    class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
+            </div>
+            <div class="hidden md:flex md:col-span-1 justify-center pb-2 font-mono text-xs font-bold text-th-dim">VS</div>
+            <div class="md:col-span-4">
+                <label class="block text-xs font-medium text-th-muted mb-1">Kombo B (Sağ)</label>
+                <input type="text" list="sparring-combo-list" name="combo_b" required placeholder="Shark Scale 1-70 Low Rush"
+                    class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
+            </div>
+            <div class="md:col-span-2">
+                <button type="submit"
+                    class="w-full py-2 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold text-sm transition cursor-pointer">
+                    Testi Aç
+                </button>
+            </div>
+        </div>
+        <div>
+            <input type="text" name="notes" placeholder="Not (opsiyonel — ör. Xtreme Stadium, düz fırlatma, 10 maçlık test)"
+                class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-xs text-th-text focus:border-th-accent focus:outline-none" />
+        </div>
+    </form>
+    <datalist id="sparring-combo-list">
+        {% for cname in combo_suggestions %}
+        <option value="{{ cname }}"></option>
+        {% endfor %}
+    </datalist>
+</section>
+
+<!-- Aktif & Geçmiş Test Seansları -->
+{% if cards %}
+<div class="space-y-5">
+    {% for card in cards %}
+    {% set s = card.session %}
+    <section class="bg-th-surface border border-th-border rounded-[3px] tabular" id="sparring-card-{{ s.id }}">
+        <!-- Kart Başlığı & Canlı Skor -->
+        <div class="px-4 py-3 border-b border-th-border2 bg-th-surface2 flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2 text-sm font-semibold text-th-text">
+                    <span class="text-th-pos">{{ s.combo_a }}</span>
+                    <span class="font-mono text-xs text-th-dim">vs</span>
+                    <span class="text-th-neg">{{ s.combo_b }}</span>
+                </div>
+                <div class="font-mono text-[11px] text-th-muted mt-0.5 flex flex-wrap items-center gap-2">
+                    <span>{{ s.created_at.strftime('%d.%m.%Y') }}</span>
+                    <span>·</span>
+                    <span id="sp-{{ s.id }}-matches">{{ card.total_matches }} maç</span>
+                    {% if s.notes %}<span>· {{ s.notes }}</span>{% endif %}
+                </div>
+            </div>
+            <div class="flex items-center gap-3">
+                <div class="font-mono text-lg font-bold flex items-center gap-1.5">
+                    <span id="sp-{{ s.id }}-a-pts" class="text-th-pos">{{ card.a_pts }}</span>
+                    <span class="text-th-dim text-sm">-</span>
+                    <span id="sp-{{ s.id }}-b-pts" class="text-th-neg">{{ card.b_pts }}</span>
+                </div>
+                <form action="/sparring/{{ s.id }}/delete" method="post"
+                      onsubmit="return confirm('Bu test seansını silmek istiyor musun?');">
+                    <button type="submit" title="Seansı sil" aria-label="Seansı sil"
+                        class="text-th-dim hover:text-th-neg p-1 cursor-pointer transition">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Kazanma Oranı Çubuğu -->
+        <div class="px-4 py-2 border-b border-th-border2 bg-th-surface flex items-center gap-3 font-mono text-[11px]">
+            <span id="sp-{{ s.id }}-a-pct" class="text-th-pos font-semibold w-14">%{{ card.a_win_pct }}</span>
+            <div class="flex-1 h-2 bg-th-surface3 overflow-hidden flex rounded-[2px]">
+                <div id="sp-{{ s.id }}-bar-a" class="bg-th-pos h-full transition-all" style="width: {{ card.a_win_pct }}%;"></div>
+                <div id="sp-{{ s.id }}-bar-b" class="bg-th-neg h-full transition-all" style="width: {{ card.b_win_pct }}%;"></div>
+            </div>
+            <span id="sp-{{ s.id }}-b-pct" class="text-th-neg font-semibold w-14 text-right">%{{ card.b_win_pct }}</span>
+        </div>
+
+        <!-- İki Kombo Finish Kontrol Panelleri -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-th-border2">
+            {% set sides = [('a', s.combo_a, 'text-th-pos', {'spin': s.a_spin, 'over': s.a_over, 'burst': s.a_burst, 'xtreme': s.a_xtreme}, card.a_wins), ('b', s.combo_b, 'text-th-neg', {'spin': s.b_spin, 'over': s.b_over, 'burst': s.b_burst, 'xtreme': s.b_xtreme}, card.b_wins)] %}
+            {% set fin_defs = [('spin', 'Spin', '+1', 'var(--fin-spin)'), ('over', 'Over', '+2', 'var(--fin-over)'), ('burst', 'Burst', '+2', 'var(--fin-burst)'), ('xtreme', 'Xtreme', '+3', 'var(--fin-xtreme)')] %}
+            {% for skey, sname, scolor, scnts, swins in sides %}
+            <div class="p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0 flex items-center gap-2">
+                        <span class="font-semibold text-xs sm:text-sm {{ scolor }} truncate">{{ sname }}</span>
+                        <span class="font-mono text-[10px] text-th-muted shrink-0">(<span id="sp-{{ s.id }}-{{ skey }}-wins">{{ swins }}</span>G)</span>
+                    </div>
+                    <button type="button" onclick="sparringFinish({{ s.id }}, '{{ skey }}', 'reset', 1)"
+                        class="font-mono text-[10px] text-th-dim hover:text-th-neg cursor-pointer">Sıfırla</button>
+                </div>
+
+                <div class="grid grid-cols-4 gap-1.5 font-mono">
+                    {% for fkey, flabel, fpts, fcolor in fin_defs %}
+                    <div class="rounded-[2px] border border-th-border bg-th-surface2 overflow-hidden flex flex-col">
+                        <button type="button" onclick="sparringFinish({{ s.id }}, '{{ skey }}', '{{ fkey }}', 1)"
+                            class="px-2 py-2 text-left hover:bg-th-surface3 active:bg-th-hover cursor-pointer transition">
+                            <div class="flex items-center justify-between text-[11px]">
+                                <span class="text-th-text font-semibold truncate">{{ flabel }}</span>
+                                <span class="font-bold" style="color:{{ fcolor }}">{{ fpts }}</span>
+                            </div>
+                            <div id="sp-{{ s.id }}-{{ skey }}-{{ fkey }}" class="text-base font-bold text-th-text mt-0.5">{{ scnts[fkey] }}</div>
+                        </button>
+                        <button type="button" onclick="sparringFinish({{ s.id }}, '{{ skey }}', '{{ fkey }}', -1)"
+                            class="border-t border-th-border2 py-0.5 text-[10px] text-th-dim hover:text-th-neg hover:bg-th-surface3 cursor-pointer">−1</button>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+</div>
+{% else %}
+<section class="bg-th-surface border border-th-border rounded-[3px] p-8 text-center">
+    <p class="text-sm text-th-muted">Henüz test seansı yok. Yukarıdan iki kombo girip ilk sparring serini başlatabilirsin.</p>
+</section>
+{% endif %}
+
+<script>
+async function sparringFinish(sessionId, side, finishType, delta) {
+    const fd = new FormData();
+    fd.append('side', side);
+    fd.append('finish_type', finishType);
+    fd.append('delta', String(delta));
+
+    if (window.showBxToast) showBxToast('Kaydediliyor...', 'loading');
+    try {
+        const resp = await fetch(`/sparring/${sessionId}/finish`, { method: 'POST', body: fd });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const d = await resp.json();
+
+        const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+        setTxt(`sp-${sessionId}-matches`, `${d.total_matches} maç`);
+        setTxt(`sp-${sessionId}-a-pts`, d.a.pts);
+        setTxt(`sp-${sessionId}-b-pts`, d.b.pts);
+        setTxt(`sp-${sessionId}-a-wins`, d.a.wins);
+        setTxt(`sp-${sessionId}-b-wins`, d.b.wins);
+        setTxt(`sp-${sessionId}-a-pct`, `%${d.a.win_pct}`);
+        setTxt(`sp-${sessionId}-b-pct`, `%${d.b.win_pct}`);
+
+        const barA = document.getElementById(`sp-${sessionId}-bar-a`);
+        const barB = document.getElementById(`sp-${sessionId}-bar-b`);
+        if (barA) barA.style.width = `${d.a.win_pct}%`;
+        if (barB) barB.style.width = `${d.b.win_pct}%`;
+
+        for (const sk of ['a', 'b']) {
+            for (const fk of ['spin', 'over', 'burst', 'xtreme']) {
+                setTxt(`sp-${sessionId}-${sk}-${fk}`, d[sk][fk]);
+            }
+        }
+        if (window.showBxToast) showBxToast('Kaydedildi', 'ok');
+    } catch (_err) {
+        if (window.showBxToast) showBxToast('Kayıt hatası', 'error');
+    }
+}
+</script>
+{% endblock %}
