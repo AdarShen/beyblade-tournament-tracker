@@ -1,11 +1,14 @@
+from collections import defaultdict
 import hashlib
 import hmac
 import html
+import logging
 import os
+import time
 from datetime import date
 from pathlib import Path
 from typing import Optional
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -21,12 +24,16 @@ Base.metadata.create_all(bind=engine)
 run_migrations()
 
 app = FastAPI(title="Beyblade X Turnuva & Kombo Tracker")
+logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
 APP_PASSWORD = os.getenv("APP_PASSWORD", "").strip()
 AUTH_COOKIE_NAME = "bx_tracker_auth"
+LOGIN_RATE_LIMIT_MAX = 10
+LOGIN_RATE_LIMIT_WINDOW_SEC = 300
+_login_failures: dict[str, list[float]] = defaultdict(list)
 
 CATEGORY_LABELS = {
     "blade": "Blade (BX/UX)",
@@ -44,6 +51,44 @@ CX_CATEGORIES = {"lock_chip", "main_blade", "over_blade", "assist_blade"}
 
 def compute_auth_token(password: str) -> str:
     return hmac.new(password.encode("utf-8"), b"bx-tracker-session-v1", hashlib.sha256).hexdigest()
+
+
+def is_https_request(request: Request) -> bool:
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    if proto:
+        return proto == "https"
+    return request.url.scheme == "https"
+
+
+def get_client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    if forwarded:
+        return forwarded
+    return request.client.host if request.client else "unknown"
+
+
+def is_rate_limited(ip: str) -> bool:
+    now = time.monotonic()
+    cutoff = now - LOGIN_RATE_LIMIT_WINDOW_SEC
+    attempts = [ts for ts in _login_failures.get(ip, []) if ts >= cutoff]
+    if attempts:
+        _login_failures[ip] = attempts
+    else:
+        _login_failures.pop(ip, None)
+    return len(attempts) >= LOGIN_RATE_LIMIT_MAX
+
+
+def record_login_failure(ip: str) -> None:
+    _login_failures[ip].append(time.monotonic())
+
+
+def clear_login_failures(ip: str) -> None:
+    _login_failures.pop(ip, None)
+
+
+def is_safe_http_url(raw_url: str) -> bool:
+    parsed = urlparse(raw_url)
+    return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
 
 @app.middleware("http")
@@ -74,26 +119,42 @@ def login_page(request: Request, error: Optional[str] = None):
 
 
 @app.post("/login")
-def login_submit(password: str = Form(...)):
+def login_submit(request: Request, password: str = Form(...)):
     if not APP_PASSWORD:
         return RedirectResponse(url="/", status_code=303)
+    client_ip = get_client_ip(request)
+    if is_rate_limited(client_ip):
+        return templates.TemplateResponse(
+            request=request,
+            name="login.html",
+            context={"error": "Çok fazla hatalı deneme. Lütfen birkaç dakika sonra tekrar dene."},
+            status_code=429,
+        )
     if hmac.compare_digest(password.strip(), APP_PASSWORD):
+        clear_login_failures(client_ip)
         resp = RedirectResponse(url="/", status_code=303)
         resp.set_cookie(
             key=AUTH_COOKIE_NAME,
             value=compute_auth_token(APP_PASSWORD),
             httponly=True,
             samesite="lax",
+            secure=is_https_request(request),
             max_age=60 * 60 * 24 * 30,
         )
         return resp
+    record_login_failure(client_ip)
     return RedirectResponse(url=f"/login?{urlencode({'error': 'Hatalı şifre.'})}", status_code=303)
 
 
 @app.post("/logout")
-def logout():
+def logout(request: Request):
     resp = RedirectResponse(url="/login", status_code=303)
-    resp.delete_cookie(AUTH_COOKIE_NAME)
+    resp.delete_cookie(
+        AUTH_COOKIE_NAME,
+        httponly=True,
+        samesite="lax",
+        secure=is_https_request(request),
+    )
     return resp
 
 
@@ -204,9 +265,15 @@ def create_tournament(
     notes: str = Form(""),
     db: Session = Depends(get_db),
 ):
-    parsed_date = date.fromisoformat(event_date) if event_date else date.today()
+    cleaned_name = name.strip()
+    if not cleaned_name:
+        raise HTTPException(status_code=400, detail="Turnuva adı boş olamaz.")
+    try:
+        parsed_date = date.fromisoformat(event_date.strip()) if event_date.strip() else date.today()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Geçersiz tarih formatı.")
     t = Tournament(
-        name=name.strip(),
+        name=cleaned_name,
         event_date=parsed_date,
         format_type=format_type.strip() or "3on3",
         placement=placement.strip() or None,
@@ -313,25 +380,19 @@ def tournament_detail(
     )
 
 
-@app.post("/tournaments/{tournament_id}/combos")
-def add_combo(
-    tournament_id: int,
-    line_type: str = Form("BX_UX"),
-    blade_name: str = Form(""),
-    lock_chip_name: str = Form(""),
-    main_blade_name: str = Form(""),
-    over_blade_name: str = Form(""),
-    assist_blade_name: str = Form(""),
-    ratchet_name: str = Form(""),
-    bit_name: str = Form(""),
-    db: Session = Depends(get_db),
-):
-    tournament = db.get(Tournament, tournament_id)
-    if not tournament:
-        raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
-
-    selected_parts: list[tuple[str, Part]] = []
-    missing: list[str] = []
+def resolve_combo_parts(
+    db: Session,
+    line_type: str,
+    blade_name: str,
+    lock_chip_name: str,
+    main_blade_name: str,
+    over_blade_name: str,
+    assist_blade_name: str,
+    ratchet_name: str,
+    bit_name: str,
+) -> tuple[list[tuple[str, Part]], Optional[str]]:
+    if line_type not in {"BX_UX", "CX"}:
+        return [], "Geçersiz seri tipi."
 
     if line_type == "CX":
         fields = [
@@ -349,6 +410,9 @@ def add_combo(
             ("bit", bit_name, ["bit", "ratchet_bit"], True),
         ]
 
+    selected_parts: list[tuple[str, Part]] = []
+    missing: list[str] = []
+
     for role, raw_val, cats, required in fields:
         if not raw_val.strip():
             if required:
@@ -356,11 +420,45 @@ def add_combo(
             continue
         part = find_part_by_name(db, raw_val, cats)
         if not part:
-            return redirect_with_error(tournament_id, f"Veritabanında parça bulunamadı: {raw_val.strip()}")
+            return [], f"Veritabanında parça bulunamadı: {raw_val.strip()}"
         selected_parts.append((role, part))
 
     if missing:
-        return redirect_with_error(tournament_id, f"Zorunlu parça eksik: {', '.join(missing)}")
+        return [], f"Zorunlu parça eksik: {', '.join(missing)}"
+
+    return selected_parts, None
+
+
+@app.post("/tournaments/{tournament_id}/combos")
+def add_combo(
+    tournament_id: int,
+    line_type: str = Form("BX_UX"),
+    blade_name: str = Form(""),
+    lock_chip_name: str = Form(""),
+    main_blade_name: str = Form(""),
+    over_blade_name: str = Form(""),
+    assist_blade_name: str = Form(""),
+    ratchet_name: str = Form(""),
+    bit_name: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    tournament = db.get(Tournament, tournament_id)
+    if not tournament:
+        raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
+
+    selected_parts, err_msg = resolve_combo_parts(
+        db=db,
+        line_type=line_type,
+        blade_name=blade_name,
+        lock_chip_name=lock_chip_name,
+        main_blade_name=main_blade_name,
+        over_blade_name=over_blade_name,
+        assist_blade_name=assist_blade_name,
+        ratchet_name=ratchet_name,
+        bit_name=bit_name,
+    )
+    if err_msg:
+        return redirect_with_error(tournament_id, err_msg)
 
     display_name = " ".join(p.name for _, p in selected_parts)
     next_slot = (
@@ -410,37 +508,19 @@ def edit_combo(
     if not combo:
         raise HTTPException(status_code=404, detail="Kombo bulunamadı.")
 
-    selected_parts: list[tuple[str, Part]] = []
-    missing: list[str] = []
-
-    if line_type == "CX":
-        fields = [
-            ("lock_chip", lock_chip_name, ["lock_chip"], True),
-            ("main_blade", main_blade_name, ["main_blade"], True),
-            ("over_blade", over_blade_name, ["over_blade"], False),
-            ("assist_blade", assist_blade_name, ["assist_blade"], True),
-            ("ratchet", ratchet_name, ["ratchet"], False),
-            ("bit", bit_name, ["bit", "ratchet_bit"], True),
-        ]
-    else:
-        fields = [
-            ("blade", blade_name, ["blade"], True),
-            ("ratchet", ratchet_name, ["ratchet"], False),
-            ("bit", bit_name, ["bit", "ratchet_bit"], True),
-        ]
-
-    for role, raw_val, cats, required in fields:
-        if not raw_val.strip():
-            if required:
-                missing.append(role)
-            continue
-        part = find_part_by_name(db, raw_val, cats)
-        if not part:
-            return redirect_with_error(tournament_id, f"Veritabanında parça bulunamadı: {raw_val.strip()}")
-        selected_parts.append((role, part))
-
-    if missing:
-        return redirect_with_error(tournament_id, f"Zorunlu parça eksik: {', '.join(missing)}")
+    selected_parts, err_msg = resolve_combo_parts(
+        db=db,
+        line_type=line_type,
+        blade_name=blade_name,
+        lock_chip_name=lock_chip_name,
+        main_blade_name=main_blade_name,
+        over_blade_name=over_blade_name,
+        assist_blade_name=assist_blade_name,
+        ratchet_name=ratchet_name,
+        bit_name=bit_name,
+    )
+    if err_msg:
+        return redirect_with_error(tournament_id, err_msg)
 
     combo.line_type = line_type
     combo.display_name = " ".join(p.name for _, p in selected_parts)
@@ -519,7 +599,7 @@ def toggle_round_result(tournament_id: int, round_id: int, db: Session = Depends
     status_badge = "G" if r.is_win else "M"
     safe_label = html.escape(r.label)
     opp_html = (
-        f'<div class="text-[10px] opacity-85 font-normal truncate max-w-[110px]">{html.escape(r.opponent)}</div>'
+        f'<div class="text-[10px] opacity-85 font-normal truncate max-w-[104px] mt-0.5">{html.escape(r.opponent)}</div>'
         if r.opponent
         else ""
     )
@@ -529,11 +609,11 @@ def toggle_round_result(tournament_id: int, round_id: int, db: Session = Depends
         <button
             hx-post="/tournaments/{tournament_id}/rounds/{r.id}/toggle"
             hx-swap="outerHTML"
-            title="Galibiyet / Mağlubiyet değiştirmek için tıkla"
+            title="Galibiyet / Mağlubiyet değiştir"
             class="w-full px-2 py-1.5 rounded-[2px] font-medium text-xs transition cursor-pointer {btn_class}">
-            <div class="flex items-center justify-center gap-1">
+            <div class="flex items-center justify-center gap-1.5">
                 <span>{safe_label}</span>
-                <span class="px-1 rounded bg-black/25 text-[10px]">{status_badge}</span>
+                <span class="font-mono text-[10px] opacity-80">{status_badge}</span>
             </div>
             {opp_html}
         </button>
@@ -562,6 +642,16 @@ def update_score(
 ):
     if field not in {"taken", "given"}:
         raise HTTPException(status_code=400, detail="Geçersiz alan.")
+
+    round_obj = db.get(Round, round_id)
+    combo_obj = db.get(DeckCombo, combo_id)
+    if (
+        not round_obj
+        or round_obj.tournament_id != tournament_id
+        or not combo_obj
+        or combo_obj.tournament_id != tournament_id
+    ):
+        raise HTTPException(status_code=404, detail="Tur veya kombo bu turnuvaya ait değil.")
 
     cleaned = value.strip()
     numeric_val = int(cleaned) if cleaned.isdigit() else 0
@@ -670,28 +760,40 @@ def add_custom_part(
     db: Session = Depends(get_db),
 ):
     cleaned = name.strip()
-    if cleaned and category in CATEGORY_LABELS:
-        existing = find_part_by_name(db, cleaned, [category])
-        if existing is None:
+    if not cleaned or category not in CATEGORY_LABELS:
+        msg = "Geçersiz parça adı veya kategori."
+        return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
+
+    cleaned_image_url = image_url.strip() or None
+    if cleaned_image_url and not is_safe_http_url(cleaned_image_url):
+        msg = "Görsel URL yalnızca http:// veya https:// ile başlayabilir."
+        return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
+
+    existing = find_part_by_name(db, cleaned, [category])
+    if existing is not None:
+        msg = f"'{cleaned}' bu kategoride zaten kayıtlı."
+        return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
+
+    weight_val = None
+    if weight_g.strip():
+        try:
+            weight_val = max(0.0, round(float(weight_g.strip().replace(",", ".")), 2))
+        except ValueError:
             weight_val = None
-            if weight_g.strip():
-                try:
-                    weight_val = round(float(weight_g.strip().replace(",", ".")), 2)
-                except ValueError:
-                    weight_val = None
-            db.add(
-                Part(
-                    name=cleaned,
-                    category=category,
-                    line=line,
-                    weight_g=weight_val,
-                    image_url=image_url.strip() or None,
-                    owned=(owned == "1"),
-                    source="manual",
-                )
-            )
-            db.commit()
-    return RedirectResponse(url="/parts", status_code=303)
+
+    db.add(
+        Part(
+            name=cleaned,
+            category=category,
+            line=line if line in {"BX", "UX", "CX", "UNKNOWN"} else "UNKNOWN",
+            weight_g=weight_val,
+            image_url=cleaned_image_url,
+            owned=(owned == "1"),
+            source="manual",
+        )
+    )
+    db.commit()
+    return RedirectResponse(url=f"/parts?{urlencode({'msg': f'{cleaned} eklendi.'})}", status_code=303)
 
 
 @app.post("/parts/sync-wiki")
@@ -699,8 +801,9 @@ def trigger_wiki_sync(db: Session = Depends(get_db)):
     try:
         res = sync_parts_from_wiki(db)
         msg = f"Wiki senkronizasyonu tamamlandı: {res['found']} parça tarandı, {res['inserted']} yeni parça, {res.get('images', 0)} görsel eklendi."
-    except Exception as exc:
-        msg = f"Wiki senkronizasyon hatası: {exc}"
+    except Exception:
+        logger.exception("Wiki senkronizasyon hatasi")
+        msg = "Wiki senkronizasyonu sırasında bir hata oluştu. Lütfen daha sonra tekrar dene."
     return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
 
 

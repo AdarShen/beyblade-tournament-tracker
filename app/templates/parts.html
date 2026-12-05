@@ -67,6 +67,11 @@
                             class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm font-mono text-th-text focus:border-th-accent focus:outline-none" />
                     </div>
                 </div>
+                <div>
+                    <label class="block text-xs font-medium text-th-muted mb-1">Görsel URL (opsiyonel)</label>
+                    <input type="url" name="image_url" placeholder="https://..."
+                        class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
+                </div>
                 <label class="flex items-center gap-2 text-xs text-th-text cursor-pointer pt-1">
                     <input type="checkbox" name="owned" value="1" checked class="accent-th-accent" />
                     <span>Envanterimde (Elimde)</span>
@@ -84,11 +89,11 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Parça Kataloğu ({{ parts|length }})</h2>
                 <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-xs font-mono">
-                    <a href="/parts?q={{ q }}&category={{ selected_category }}"
+                    <a href="/parts?q={{ q | urlencode }}&category={{ selected_category | urlencode }}"
                        class="px-2.5 py-1 {% if not owned_only %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
                         Tümü
                     </a>
-                    <a href="/parts?q={{ q }}&category={{ selected_category }}&owned_only=1"
+                    <a href="/parts?q={{ q | urlencode }}&category={{ selected_category | urlencode }}&owned_only=1"
                        class="px-2.5 py-1 border-l border-th-border {% if owned_only %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
                         Elimdekiler
                     </a>
@@ -106,7 +111,7 @@
                     <option value="{{ key }}" {% if selected_category == key %}selected{% endif %}>{{ label }}</option>
                     {% endfor %}
                 </select>
-                <button type="submit" class="px-3.5 py-1.5 rounded-[2px] bg-neutral-900 hover:bg-neutral-800 text-sm text-white cursor-pointer">Ara</button>
+                <button type="submit" class="px-3.5 py-1.5 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold text-sm transition cursor-pointer">Ara</button>
             </form>
         </div>
 
@@ -123,7 +128,17 @@
                 <tbody class="divide-y divide-th-border2">
                     {% for p in parts %}
                     <tr class="hover:bg-th-hover">
-                        <td class="px-4 py-2 font-medium text-th-text">{{ p.name }}</td>
+                        <td class="px-4 py-1.5 font-medium text-th-text">
+                            <div class="flex items-center gap-2.5">
+                                {% if p.image_url %}
+                                <img src="{{ p.image_url }}" alt="{{ p.name }}" loading="lazy" referrerpolicy="no-referrer"
+                                     class="w-8 h-8 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 p-0.5" />
+                                {% else %}
+                                <div class="w-8 h-8 bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 flex items-center justify-center font-mono text-[10px] text-th-dim">—</div>
+                                {% endif %}
+                                <span>{{ p.name }}</span>
+                            </div>
+                        </td>
                         <td class="px-3 py-2 font-mono text-xs text-th-muted">{{ category_labels.get(p.category, p.category) }}</td>
                         <td class="px-3 py-1.5 text-right">
                             <div class="inline-flex items-center gap-1">

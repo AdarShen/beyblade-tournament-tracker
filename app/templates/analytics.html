@@ -91,9 +91,15 @@
             <tbody class="divide-y divide-th-border2">
                 {% for p in part_stats %}
                 <tr class="hover:bg-th-hover">
-                    <td class="px-4 py-2 font-semibold text-th-text">
-                        {{ p.name }}
-                        {% if p.owned %}<span class="ml-1.5 font-mono text-[10px] font-normal px-1 py-0.5 border border-th-border text-th-muted rounded-[2px]">ENV</span>{% endif %}
+                    <td class="px-4 py-1.5 font-semibold text-th-text">
+                        <div class="flex items-center gap-2">
+                            {% if p.image_url %}
+                            <img src="{{ p.image_url }}" alt="{{ p.name }}" loading="lazy" referrerpolicy="no-referrer"
+                                 class="w-7 h-7 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 p-0.5" />
+                            {% endif %}
+                            <span>{{ p.name }}</span>
+                            {% if p.owned %}<span class="font-mono text-[10px] font-normal px-1 py-0.5 border border-th-border text-th-muted rounded-[2px]">ENV</span>{% endif %}
+                        </div>
                     </td>
                     <td class="px-3 py-2 font-mono text-xs text-th-muted">{{ p.category_label }}</td>
                     <td class="px-3 py-2 font-mono text-xs text-right text-th-muted">

@@ -80,7 +80,8 @@
                                 {% endif %}
                             </button>
                             <form action="/tournaments/{{ tournament.id }}/rounds/{{ r.id }}/delete" method="post"
-                                  onsubmit="return confirm('{{ r.label }} turunu silmek istiyor musun?');">
+                                  data-label="{{ r.label }}"
+                                  onsubmit="return confirm(this.dataset.label + ' turunu silmek istiyor musun?');">
                                 <button type="submit" title="Turu sil" class="text-th-dim hover:text-th-neg text-xs px-0.5 cursor-pointer">×</button>
                             </form>
                         </div>
@@ -258,7 +259,7 @@
             <div id="bx-fields" class="grid grid-cols-1 gap-3">
                 <div>
                     <label class="block text-xs font-medium text-th-muted mb-1">Blade *</label>
-                    <input list="list-blade" name="blade_name" id="input-blade" placeholder="Wizard Rod"
+                    <input list="list-blade" name="blade_name" id="input-blade" required placeholder="Wizard Rod"
                         oninput="updateLiveWeight()"
                         class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
@@ -465,16 +466,23 @@ function setComboLine(line) {
     const btnBx = document.getElementById('btn-bx');
     const btnCx = document.getElementById('btn-cx');
 
+    const reqBx = ['input-blade'];
+    const reqCx = ['input-lock_chip', 'input-main_blade', 'input-assist_blade'];
+
     if (line === 'CX') {
         bx.classList.add('hidden');
         cx.classList.remove('hidden');
         btnCx.className = 'px-2.5 py-1 bg-th-accent text-th-accent-fg font-semibold cursor-pointer';
         btnBx.className = 'px-2.5 py-1 bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer';
+        reqBx.forEach(id => { const el = document.getElementById(id); if (el) el.required = false; });
+        reqCx.forEach(id => { const el = document.getElementById(id); if (el) el.required = true; });
     } else {
         cx.classList.add('hidden');
         bx.classList.remove('hidden');
         btnBx.className = 'px-2.5 py-1 bg-th-accent text-th-accent-fg font-semibold cursor-pointer';
         btnCx.className = 'px-2.5 py-1 bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer';
+        reqBx.forEach(id => { const el = document.getElementById(id); if (el) el.required = true; });
+        reqCx.forEach(id => { const el = document.getElementById(id); if (el) el.required = false; });
     }
     updateLiveWeight();
 }

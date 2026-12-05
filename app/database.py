@@ -46,6 +46,9 @@ def run_migrations() -> None:
                 conn.execute(
                     text(f"ALTER TABLE parts ADD COLUMN owned BOOLEAN NOT NULL DEFAULT {default_expr}")
                 )
+        if "image_url" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE parts ADD COLUMN image_url VARCHAR(500)"))
 
 
 def get_db():
