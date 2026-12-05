@@ -3,7 +3,7 @@ from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -669,6 +669,67 @@ def delete_round(tournament_id: int, round_id: int, db: Session = Depends(get_db
     return RedirectResponse(url=f"/tournaments/{tournament_id}", status_code=303)
 
 
+FINISH_POINTS = {"spin": 1, "over": 2, "burst": 2, "xtreme": 3}
+
+
+def _compute_score_totals(db: Session, tournament_id: int, round_id: int, combo_id: int) -> dict:
+    c_taken, c_given = db.execute(
+        select(
+            func.coalesce(func.sum(RoundScore.taken), 0),
+            func.coalesce(func.sum(RoundScore.given), 0),
+        ).where(RoundScore.deck_combo_id == combo_id)
+    ).one()
+    c_diff = c_taken - c_given
+
+    r_taken, r_given = db.execute(
+        select(
+            func.coalesce(func.sum(RoundScore.taken), 0),
+            func.coalesce(func.sum(RoundScore.given), 0),
+        ).where(RoundScore.round_id == round_id)
+    ).one()
+
+    g_taken, g_given = db.execute(
+        select(
+            func.coalesce(func.sum(RoundScore.taken), 0),
+            func.coalesce(func.sum(RoundScore.given), 0),
+        )
+        .join(Round, Round.id == RoundScore.round_id)
+        .where(Round.tournament_id == tournament_id)
+    ).one()
+    g_diff = g_taken - g_given
+
+    combo_rows = db.execute(
+        select(
+            DeckCombo.display_name,
+            func.coalesce(func.sum(RoundScore.taken), 0).label("tk"),
+            func.coalesce(func.sum(RoundScore.given), 0).label("gv"),
+        )
+        .outerjoin(RoundScore, RoundScore.deck_combo_id == DeckCombo.id)
+        .where(DeckCombo.tournament_id == tournament_id)
+        .group_by(DeckCombo.id, DeckCombo.display_name)
+    ).all()
+
+    mvp_name = None
+    mvp_diff = 0
+    if combo_rows:
+        best = max(combo_rows, key=lambda row: (row.tk - row.gv, row.tk))
+        mvp_name = best.display_name
+        mvp_diff = best.tk - best.gv
+
+    return {
+        "c_taken": c_taken,
+        "c_given": c_given,
+        "c_diff": c_diff,
+        "r_taken": r_taken,
+        "r_given": r_given,
+        "g_taken": g_taken,
+        "g_given": g_given,
+        "g_diff": g_diff,
+        "mvp_name": mvp_name,
+        "mvp_diff": mvp_diff,
+    }
+
+
 @router.post("/tournaments/{tournament_id}/scores", response_class=HTMLResponse)
 def update_score(
     tournament_id: int,
@@ -707,64 +768,111 @@ def update_score(
         db.add(score)
 
     setattr(score, field, numeric_val)
+    if numeric_val == 0:
+        for ft in FINISH_POINTS:
+            setattr(score, f"{ft}_{field}", 0)
     db.commit()
 
-    c_taken, c_given = db.execute(
-        select(
-            func.coalesce(func.sum(RoundScore.taken), 0),
-            func.coalesce(func.sum(RoundScore.given), 0),
-        ).where(RoundScore.deck_combo_id == combo_id)
-    ).one()
-    c_diff = c_taken - c_given
-
-    r_taken, r_given = db.execute(
-        select(
-            func.coalesce(func.sum(RoundScore.taken), 0),
-            func.coalesce(func.sum(RoundScore.given), 0),
-        ).where(RoundScore.round_id == round_id)
-    ).one()
-
-    g_taken, g_given = db.execute(
-        select(
-            func.coalesce(func.sum(RoundScore.taken), 0),
-            func.coalesce(func.sum(RoundScore.given), 0),
-        )
-        .join(Round, Round.id == RoundScore.round_id)
-        .where(Round.tournament_id == tournament_id)
-    ).one()
-    g_diff = g_taken - g_given
-
-    combo_rows = db.execute(
-        select(
-            DeckCombo.display_name,
-            func.coalesce(func.sum(RoundScore.taken), 0).label("tk"),
-            func.coalesce(func.sum(RoundScore.given), 0).label("gv"),
-        )
-        .outerjoin(RoundScore, RoundScore.deck_combo_id == DeckCombo.id)
-        .where(DeckCombo.tournament_id == tournament_id)
-        .group_by(DeckCombo.id, DeckCombo.display_name)
-    ).all()
+    tot = _compute_score_totals(db, tournament_id, round_id, combo_id)
     mvp_oob = ""
-    if combo_rows:
-        best = max(combo_rows, key=lambda row: (row.tk - row.gv, row.tk))
-        best_diff = best.tk - best.gv
+    if tot["mvp_name"] is not None:
         mvp_oob = (
-            f'<span id="kpi-mvp-name" hx-swap-oob="true" class="truncate">{html.escape(best.display_name)}</span>'
-            f'<span id="kpi-mvp-diff" hx-swap-oob="true">{core.format_diff_badge(best_diff)}</span>'
+            f'<span id="kpi-mvp-name" hx-swap-oob="true" class="truncate">{html.escape(tot["mvp_name"])}</span>'
+            f'<span id="kpi-mvp-diff" hx-swap-oob="true">{core.format_diff_badge(tot["mvp_diff"])}</span>'
         )
 
     return HTMLResponse(
         f"""
-        <span id="combo-{combo_id}-taken" hx-swap-oob="true">{c_taken}</span>
-        <span id="combo-{combo_id}-given" hx-swap-oob="true">{c_given}</span>
-        <span id="combo-{combo_id}-diff" hx-swap-oob="true">{core.format_diff_badge(c_diff)}</span>
-        <span id="round-{round_id}-taken" hx-swap-oob="true">{r_taken}</span>
-        <span id="round-{round_id}-given" hx-swap-oob="true">{r_given}</span>
-        <span id="grand-taken" hx-swap-oob="true">{g_taken}</span>
-        <span id="grand-given" hx-swap-oob="true">{g_given}</span>
-        <span id="grand-diff" hx-swap-oob="true">{core.format_diff_badge(g_diff)}</span>
-        <span id="kpi-grand-diff" hx-swap-oob="true">{core.format_diff_badge(g_diff)}</span>
-        <span id="kpi-grand-tg" hx-swap-oob="true" class="text-xs font-normal text-th-muted">({g_taken} / {g_given})</span>
+        <span id="combo-{combo_id}-taken" hx-swap-oob="true">{tot["c_taken"]}</span>
+        <span id="combo-{combo_id}-given" hx-swap-oob="true">{tot["c_given"]}</span>
+        <span id="combo-{combo_id}-diff" hx-swap-oob="true">{core.format_diff_badge(tot["c_diff"])}</span>
+        <span id="round-{round_id}-taken" hx-swap-oob="true">{tot["r_taken"]}</span>
+        <span id="round-{round_id}-given" hx-swap-oob="true">{tot["r_given"]}</span>
+        <span id="grand-taken" hx-swap-oob="true">{tot["g_taken"]}</span>
+        <span id="grand-given" hx-swap-oob="true">{tot["g_given"]}</span>
+        <span id="grand-diff" hx-swap-oob="true">{core.format_diff_badge(tot["g_diff"])}</span>
+        <span id="kpi-grand-diff" hx-swap-oob="true">{core.format_diff_badge(tot["g_diff"])}</span>
+        <span id="kpi-grand-tg" hx-swap-oob="true" class="text-xs font-normal text-th-muted">({tot["g_taken"]} / {tot["g_given"]})</span>
         {mvp_oob}
         """
+    )
+
+
+@router.post("/tournaments/{tournament_id}/scores/finish")
+def update_score_finish(
+    tournament_id: int,
+    round_id: int = Form(...),
+    combo_id: int = Form(...),
+    side: str = Form(...),
+    finish_type: str = Form(...),
+    delta: int = Form(1),
+    db: Session = Depends(get_db),
+):
+    if side not in {"taken", "given"}:
+        raise HTTPException(status_code=400, detail="Geçersiz taraf.")
+    if finish_type not in {"spin", "over", "burst", "xtreme", "reset"}:
+        raise HTTPException(status_code=400, detail="Geçersiz finish tipi.")
+    if delta not in {-1, 1}:
+        raise HTTPException(status_code=400, detail="Geçersiz delta.")
+
+    round_obj = db.get(Round, round_id)
+    combo_obj = db.get(DeckCombo, combo_id)
+    if (
+        not round_obj
+        or round_obj.tournament_id != tournament_id
+        or not combo_obj
+        or combo_obj.tournament_id != tournament_id
+    ):
+        raise HTTPException(status_code=404, detail="Tur veya kombo bu turnuvaya ait değil.")
+
+    score = db.execute(
+        select(RoundScore).where(
+            RoundScore.round_id == round_id,
+            RoundScore.deck_combo_id == combo_id,
+        )
+    ).scalar_one_or_none()
+
+    if score is None:
+        score = RoundScore(round_id=round_id, deck_combo_id=combo_id, taken=0, given=0)
+        db.add(score)
+        db.flush()
+
+    if finish_type == "reset":
+        for ft in FINISH_POINTS:
+            setattr(score, f"{ft}_{side}", 0)
+        setattr(score, side, 0)
+    else:
+        col = f"{finish_type}_{side}"
+        cur_cnt = getattr(score, col)
+        new_cnt = max(0, cur_cnt + delta)
+        applied_delta = new_cnt - cur_cnt
+        setattr(score, col, new_cnt)
+        cur_pts = getattr(score, side)
+        setattr(score, side, max(0, cur_pts + applied_delta * FINISH_POINTS[finish_type]))
+
+    db.commit()
+
+    tot = _compute_score_totals(db, tournament_id, round_id, combo_id)
+    finishes = {ft: getattr(score, f"{ft}_{side}") for ft in FINISH_POINTS}
+
+    return JSONResponse(
+        {
+            "round_id": round_id,
+            "combo_id": combo_id,
+            "side": side,
+            "value": getattr(score, side),
+            "finishes": finishes,
+            "totals": {
+                "c_taken": tot["c_taken"],
+                "c_given": tot["c_given"],
+                "c_diff_html": core.format_diff_badge(tot["c_diff"]),
+                "r_taken": tot["r_taken"],
+                "r_given": tot["r_given"],
+                "g_taken": tot["g_taken"],
+                "g_given": tot["g_given"],
+                "g_diff_html": core.format_diff_badge(tot["g_diff"]),
+                "mvp_name": tot["mvp_name"],
+                "mvp_diff_html": core.format_diff_badge(tot["mvp_diff"]) if tot["mvp_name"] is not None else "",
+            },
+        }
     )

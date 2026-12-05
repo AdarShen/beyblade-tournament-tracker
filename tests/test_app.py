@@ -435,6 +435,88 @@ class BeybladeTrackerTests(unittest.TestCase):
             )
             self.assertEqual(r_limited.status_code, 429)
 
+    def test_finish_tracking_and_h2h_analytics(self) -> None:
+        tid = int(
+            self.client.post(
+                "/tournaments",
+                data={"name": "Finish Cup", "event_date": "2026-12-05", "format_type": "3on3"},
+                follow_redirects=False,
+            ).headers["location"].rsplit("/", 1)[-1]
+        )
+        self.client.post(
+            f"/tournaments/{tid}/combos",
+            data={"line_type": "BX_UX", "blade_name": "Wizard Rod", "ratchet_name": "9-60", "bit_name": "Ball"},
+        )
+        self.client.post(
+            f"/tournaments/{tid}/rounds",
+            data={"label": "Swiss 1", "result": "win", "opponent": "Ahmet"},
+        )
+        self.client.post(
+            f"/tournaments/{tid}/rounds",
+            data={"label": "Swiss 2", "result": "loss", "opponent": "ahmet"},
+        )
+
+        with self.SessionTesting() as db:
+            combo_id = db.query(DeckCombo).filter_by(tournament_id=tid).one().id
+            rounds = db.query(Round).filter_by(tournament_id=tid).order_by(Round.round_order.asc()).all()
+            r1_id, r2_id = rounds[0].id, rounds[1].id
+
+        # Record +3 Xtreme and +1 Spin taken in Round 1 -> total 4
+        r_x = self.client.post(
+            f"/tournaments/{tid}/scores/finish",
+            data={"round_id": str(r1_id), "combo_id": str(combo_id), "side": "taken", "finish_type": "xtreme", "delta": "1"},
+        )
+        self.assertEqual(r_x.status_code, 200)
+        self.assertEqual(r_x.json()["value"], 3)
+        self.assertEqual(r_x.json()["finishes"]["xtreme"], 1)
+
+        r_s = self.client.post(
+            f"/tournaments/{tid}/scores/finish",
+            data={"round_id": str(r1_id), "combo_id": str(combo_id), "side": "taken", "finish_type": "spin", "delta": "1"},
+        )
+        self.assertEqual(r_s.json()["value"], 4)
+
+        # Undo Spin (-1) -> back to 3
+        r_undo = self.client.post(
+            f"/tournaments/{tid}/scores/finish",
+            data={"round_id": str(r1_id), "combo_id": str(combo_id), "side": "taken", "finish_type": "spin", "delta": "-1"},
+        )
+        self.assertEqual(r_undo.json()["value"], 3)
+        self.assertEqual(r_undo.json()["finishes"]["spin"], 0)
+
+        # Record 2 Burst given in Round 2 -> 4 given points (100% Burst)
+        self.client.post(
+            f"/tournaments/{tid}/scores/finish",
+            data={"round_id": str(r2_id), "combo_id": str(combo_id), "side": "given", "finish_type": "burst", "delta": "1"},
+        )
+        r_b2 = self.client.post(
+            f"/tournaments/{tid}/scores/finish",
+            data={"round_id": str(r2_id), "combo_id": str(combo_id), "side": "given", "finish_type": "burst", "delta": "1"},
+        )
+        self.assertEqual(r_b2.json()["value"], 4)
+        self.assertEqual(r_b2.json()["finishes"]["burst"], 2)
+
+        # Invalid finish type rejected
+        r_bad = self.client.post(
+            f"/tournaments/{tid}/scores/finish",
+            data={"round_id": str(r1_id), "combo_id": str(combo_id), "side": "taken", "finish_type": "mega", "delta": "1"},
+        )
+        self.assertEqual(r_bad.status_code, 400)
+
+        # Verify Analytics shows Finish Breakdown & merged H2H Opponent ("Ahmet" + "ahmet" = 2 matches, 1G-1M, 50.0%)
+        an_html = self.client.get("/analytics").text
+        self.assertIn("Finish Tipi Dağılımı", an_html)
+        self.assertIn("Verilen Burst: 2 (%100.0)", an_html)
+        self.assertIn("Rakiplere Karşı Performans (H2H)", an_html)
+        self.assertIn("1G-1M", an_html)
+        self.assertIn("%50.0", an_html)
+
+        # Verify mobile bottom nav & finish pad present on tournament page
+        t_html = self.client.get(f"/tournaments/{tid}").text
+        self.assertIn("bx-mobile-nav", t_html)
+        self.assertIn("qs-cnt-xtreme", t_html)
+        self.assertIn("1X", t_html)
+
 
 if __name__ == "__main__":
     unittest.main()

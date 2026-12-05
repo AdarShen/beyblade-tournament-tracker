@@ -239,4 +239,51 @@
             transform: scale(1.06);
             border-color: var(--accent);
         }
+
+        /* Finish Tipi Renkleri */
+        :root {
+            --fin-spin: #38BDF8;
+            --fin-over: #22C55E;
+            --fin-burst: #F59E0B;
+            --fin-xtreme: #D946EF;
+        }
+        html[data-theme="bx-corocoro"],
+        html[data-theme="bx-sheet"],
+        html[data-theme="bx-paper"] {
+            --fin-spin: #0284C7;
+            --fin-over: #16A34A;
+            --fin-burst: #D97706;
+            --fin-xtreme: #A21CAF;
+        }
+        .bx-fin-spin { background-color: var(--fin-spin); }
+        .bx-fin-over { background-color: var(--fin-over); }
+        .bx-fin-burst { background-color: var(--fin-burst); }
+        .bx-fin-xtreme { background-color: var(--fin-xtreme); }
+
+        /* Mobil Konfor & PWA Alt Çubuk */
+        .bx-mobile-nav {
+            background-color: var(--hdr-bg);
+            border-top: 1px solid var(--hdr-border);
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+        }
+        .bx-no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        .bx-no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .overflow-x-auto {
+            -webkit-overflow-scrolling: touch;
+        }
+        @media (max-width: 639px) {
+            input[type="text"],
+            input[type="password"],
+            input[type="url"],
+            input[type="date"],
+            select,
+            textarea {
+                font-size: 16px !important;
+            }
+        }
     </style>

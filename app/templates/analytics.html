@@ -63,6 +63,60 @@
     </div>
 </div>
 
+<!-- Finish Tipi Dağılımı (Alınan & Verilen) -->
+<section class="bg-th-surface border border-th-border rounded-[3px] mb-6">
+    <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Finish Tipi Dağılımı</h2>
+        <div class="flex flex-wrap items-center gap-3 font-mono text-[10px] text-th-muted">
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bx-fin-spin"></span>Spin (1)</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bx-fin-over"></span>Over (2)</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bx-fin-burst"></span>Burst (2)</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bx-fin-xtreme"></span>Xtreme (3)</span>
+        </div>
+    </div>
+    {% if overall_finishes.has_data %}
+    <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-th-border2 tabular">
+        {% for side_key, side_title in [('taken', 'Alınan Puanların Kaynağı'), ('given', 'Verilen Puanların Kaynağı')] %}
+        {% set f = overall_finishes[side_key] %}
+        <div class="p-4 space-y-2.5">
+            <div class="flex items-center justify-between">
+                <span class="font-mono text-[11px] uppercase text-th-muted">{{ side_title }}</span>
+                <span class="font-mono text-xs font-semibold text-th-text">{{ f.count_total }} finish · {{ f.pts_total }} puan</span>
+            </div>
+            <div class="h-3 w-full bg-th-surface3 overflow-hidden flex rounded-[2px]">
+                {% if f.pct.spin > 0 %}<div class="bx-fin-spin h-full" style="width: {{ f.pct.spin }}%;" title="Spin: {{ f.spin }} ({{ f.pct.spin }}%)"></div>{% endif %}
+                {% if f.pct.over > 0 %}<div class="bx-fin-over h-full" style="width: {{ f.pct.over }}%;" title="Over: {{ f.over }} ({{ f.pct.over }}%)"></div>{% endif %}
+                {% if f.pct.burst > 0 %}<div class="bx-fin-burst h-full" style="width: {{ f.pct.burst }}%;" title="Burst: {{ f.burst }} ({{ f.pct.burst }}%)"></div>{% endif %}
+                {% if f.pct.xtreme > 0 %}<div class="bx-fin-xtreme h-full" style="width: {{ f.pct.xtreme }}%;" title="Xtreme: {{ f.xtreme }} ({{ f.pct.xtreme }}%)"></div>{% endif %}
+            </div>
+            <div class="grid grid-cols-4 gap-2 pt-1 font-mono text-[11px]">
+                <div>
+                    <div class="text-th-dim text-[10px]">Spin</div>
+                    <div class="font-semibold text-th-text">{{ f.spin }} <span class="text-th-muted font-normal text-[10px]">%{{ f.pct.spin }}</span></div>
+                </div>
+                <div>
+                    <div class="text-th-dim text-[10px]">Over</div>
+                    <div class="font-semibold text-th-text">{{ f.over }} <span class="text-th-muted font-normal text-[10px]">%{{ f.pct.over }}</span></div>
+                </div>
+                <div>
+                    <div class="text-th-dim text-[10px]">Burst</div>
+                    <div class="font-semibold {% if side_key == 'given' and f.pct.burst >= 40 %}text-th-warn{% else %}text-th-text{% endif %}">{{ f.burst }} <span class="text-th-muted font-normal text-[10px]">%{{ f.pct.burst }}</span></div>
+                </div>
+                <div>
+                    <div class="text-th-dim text-[10px]">Xtreme</div>
+                    <div class="font-semibold text-th-text">{{ f.xtreme }} <span class="text-th-muted font-normal text-[10px]">%{{ f.pct.xtreme }}</span></div>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="p-4 text-xs text-th-muted">
+        Henüz finish tipi kaydı yok. Bir turnuvadaki Skor Matrisi hücresine tıklayıp <span class="font-mono text-th-text">Spin / Over / Burst / Xtreme</span> butonlarıyla puan girdikçe dağılım burada oluşacaktır.
+    </div>
+    {% endif %}
+</section>
+
 <!-- Turnuva Zaman Trendi (2+ turnuva varsa) -->
 {% if tournament_trend|length >= 2 %}
 <section class="bg-th-surface border border-th-border rounded-[3px] mb-6">
@@ -119,34 +173,35 @@
         <table class="w-full text-sm text-left border-collapse tabular">
             <thead class="bg-th-surface2 border-b border-th-border2 font-mono text-[11px] uppercase text-th-muted">
                 <tr>
-                    <th class="px-4 py-2 font-medium">Parça</th>
+                    <th class="px-4 py-2 font-medium sticky left-0 bg-th-surface2">Parça</th>
                     <th class="px-3 py-2 font-medium">Kategori</th>
-                    <th class="px-3 py-2 font-medium text-right">Ağırlık</th>
+                    <th class="px-3 py-2 font-medium text-right hidden md:table-cell">Ağırlık</th>
                     <th class="px-3 py-2 font-medium text-right">Tur</th>
                     <th class="px-3 py-2 font-medium text-right">Taken</th>
                     <th class="px-3 py-2 font-medium text-right">Given</th>
                     <th class="px-3 py-2 font-medium text-right">Diff</th>
                     <th class="px-3 py-2 font-medium text-right">Diff/Tur</th>
-                    <th class="px-3 py-2 font-medium text-right min-w-[116px]">Puan %</th>
-                    <th class="px-4 py-2 font-medium text-right min-w-[116px]">Üstün Tur %</th>
+                    <th class="px-3 py-2 font-medium text-right min-w-[104px]">Puan %</th>
+                    <th class="px-3 py-2 font-medium text-right min-w-[104px]">Üstün Tur %</th>
+                    <th class="px-4 py-2 font-medium text-right min-w-[110px]">Finish (Alınan)</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-th-border2">
                 {% for p in part_stats %}
                 <tr class="hover:bg-th-hover transition-colors">
-                    <td class="px-4 py-1.5 font-semibold text-th-text">
+                    <td class="px-4 py-1.5 font-semibold text-th-text sticky left-0 bg-th-surface">
                         <div class="flex items-center gap-2">
                             {% if p.image_url %}
                             <img src="{{ p.image_url }}" alt="{{ p.name }}" loading="lazy" referrerpolicy="no-referrer"
                                  data-lightbox-src="{{ p.image_url }}" data-lightbox-title="{{ p.name }}"
                                  class="bx-zoomable w-7 h-7 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 p-0.5" />
                             {% endif %}
-                            <span>{{ p.name }}</span>
-                            {% if p.owned %}<span class="font-mono text-[10px] font-normal px-1 py-0.5 border border-th-border text-th-muted rounded-[2px]">ENV</span>{% endif %}
+                            <span class="truncate max-w-[140px] sm:max-w-none">{{ p.name }}</span>
+                            {% if p.owned %}<span class="font-mono text-[10px] font-normal px-1 py-0.5 border border-th-border text-th-muted rounded-[2px] hidden sm:inline">ENV</span>{% endif %}
                         </div>
                     </td>
-                    <td class="px-3 py-2 font-mono text-xs text-th-muted">{{ p.category_label }}</td>
-                    <td class="px-3 py-2 font-mono text-xs text-right text-th-muted">
+                    <td class="px-3 py-2 font-mono text-xs text-th-muted whitespace-nowrap">{{ p.category_label }}</td>
+                    <td class="px-3 py-2 font-mono text-xs text-right text-th-muted hidden md:table-cell">
                         {% if p.weight_g is not none %}{{ '%.2f'|format(p.weight_g) }}g{% else %}—{% endif %}
                     </td>
                     <td class="px-3 py-2 font-mono text-xs text-right text-th-text">{{ p.active_rounds }}</td>
@@ -160,19 +215,30 @@
                     </td>
                     <td class="px-3 py-2">
                         <div class="flex items-center justify-end gap-2">
-                            <div class="w-12 h-1.5 bg-th-surface3 overflow-hidden hidden sm:block">
+                            <div class="w-10 h-1.5 bg-th-surface3 overflow-hidden hidden sm:block">
                                 <div class="h-full {% if p.point_share >= 50 %}bg-th-pos{% else %}bg-th-neg{% endif %}" style="width: {{ p.point_share }}%;"></div>
                             </div>
                             <span class="font-mono text-xs text-right text-th-text w-11">%{{ p.point_share }}</span>
                         </div>
                     </td>
-                    <td class="px-4 py-2">
+                    <td class="px-3 py-2">
                         <div class="flex items-center justify-end gap-2">
-                            <div class="w-12 h-1.5 bg-th-surface3 overflow-hidden hidden sm:block">
+                            <div class="w-10 h-1.5 bg-th-surface3 overflow-hidden hidden sm:block">
                                 <div class="h-full {% if p.win_rate >= 50 %}bg-th-accent{% else %}bg-th-neg{% endif %}" style="width: {{ p.win_rate }}%;"></div>
                             </div>
                             <span class="font-mono text-xs text-right font-medium text-th-text w-11">%{{ p.win_rate }}</span>
                         </div>
+                    </td>
+                    <td class="px-4 py-2 font-mono text-[11px] text-right whitespace-nowrap">
+                        {% set ft = p.finishes.taken %}
+                        {% if ft.count_total > 0 %}
+                        <span style="color:var(--fin-xtreme)" title="Xtreme">{{ ft.xtreme }}X</span>
+                        <span style="color:var(--fin-burst)" title="Burst">{{ ft.burst }}B</span>
+                        <span style="color:var(--fin-over)" title="Over">{{ ft.over }}O</span>
+                        <span style="color:var(--fin-spin)" title="Spin">{{ ft.spin }}S</span>
+                        {% else %}
+                        <span class="text-th-dim">—</span>
+                        {% endif %}
                     </td>
                 </tr>
                 {% endfor %}
@@ -185,7 +251,7 @@
 </section>
 
 <!-- Tam Kombo Performansı -->
-<section class="bg-th-surface border border-th-border rounded-[3px]">
+<section class="bg-th-surface border border-th-border rounded-[3px] mb-6">
     <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2">
         <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Tam Kombo Sıralaması</h2>
     </div>
@@ -194,26 +260,29 @@
         <table class="w-full text-sm text-left border-collapse tabular">
             <thead class="bg-th-surface2 border-b border-th-border2 font-mono text-[11px] uppercase text-th-muted">
                 <tr>
-                    <th class="px-4 py-2 font-medium">Kombo</th>
-                    <th class="px-3 py-2 font-medium text-right">Ağırlık</th>
-                    <th class="px-3 py-2 font-medium text-right">Turnuva</th>
+                    <th class="px-4 py-2 font-medium sticky left-0 bg-th-surface2">Kombo</th>
+                    <th class="px-3 py-2 font-medium text-right hidden md:table-cell">Ağırlık</th>
+                    <th class="px-3 py-2 font-medium text-right hidden sm:table-cell">Turnuva</th>
                     <th class="px-3 py-2 font-medium text-right">Tur</th>
                     <th class="px-3 py-2 font-medium text-right">Taken</th>
                     <th class="px-3 py-2 font-medium text-right">Given</th>
                     <th class="px-3 py-2 font-medium text-right">Diff</th>
                     <th class="px-3 py-2 font-medium text-right">Diff/Tur</th>
-                    <th class="px-3 py-2 font-medium text-right min-w-[116px]">Puan %</th>
-                    <th class="px-4 py-2 font-medium text-right min-w-[116px]">Üstün Tur %</th>
+                    <th class="px-3 py-2 font-medium text-right min-w-[104px]">Puan %</th>
+                    <th class="px-3 py-2 font-medium text-right min-w-[104px]">Üstün Tur %</th>
+                    <th class="px-4 py-2 font-medium text-right min-w-[148px]">Finish Profili</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-th-border2">
                 {% for c in combo_stats %}
                 <tr class="hover:bg-th-hover transition-colors">
-                    <td class="px-4 py-2 font-semibold text-th-text">{{ c.name }}</td>
-                    <td class="px-3 py-2 font-mono text-xs text-right text-th-muted">
+                    <td class="px-4 py-2 font-semibold text-th-text sticky left-0 bg-th-surface">
+                        <span class="block truncate max-w-[155px] sm:max-w-none" title="{{ c.name }}">{{ c.name }}</span>
+                    </td>
+                    <td class="px-3 py-2 font-mono text-xs text-right text-th-muted hidden md:table-cell">
                         {% if c.weight is not none %}{{ '%.2f'|format(c.weight) }}g{% else %}—{% endif %}
                     </td>
-                    <td class="px-3 py-2 font-mono text-xs text-right text-th-muted">{{ c.tournaments_count }}</td>
+                    <td class="px-3 py-2 font-mono text-xs text-right text-th-muted hidden sm:table-cell">{{ c.tournaments_count }}</td>
                     <td class="px-3 py-2 font-mono text-xs text-right text-th-text">{{ c.active_rounds }}</td>
                     <td class="px-3 py-2 font-mono text-xs text-right text-th-pos">{{ c.taken }}</td>
                     <td class="px-3 py-2 font-mono text-xs text-right text-th-neg">{{ c.given }}</td>
@@ -225,19 +294,43 @@
                     </td>
                     <td class="px-3 py-2">
                         <div class="flex items-center justify-end gap-2">
-                            <div class="w-12 h-1.5 bg-th-surface3 overflow-hidden hidden sm:block">
+                            <div class="w-10 h-1.5 bg-th-surface3 overflow-hidden hidden sm:block">
                                 <div class="h-full {% if c.point_share >= 50 %}bg-th-pos{% else %}bg-th-neg{% endif %}" style="width: {{ c.point_share }}%;"></div>
                             </div>
                             <span class="font-mono text-xs text-right text-th-text w-11">%{{ c.point_share }}</span>
                         </div>
                     </td>
-                    <td class="px-4 py-2">
+                    <td class="px-3 py-2">
                         <div class="flex items-center justify-end gap-2">
-                            <div class="w-12 h-1.5 bg-th-surface3 overflow-hidden hidden sm:block">
+                            <div class="w-10 h-1.5 bg-th-surface3 overflow-hidden hidden sm:block">
                                 <div class="h-full {% if c.win_rate >= 50 %}bg-th-accent{% else %}bg-th-neg{% endif %}" style="width: {{ c.win_rate }}%;"></div>
                             </div>
                             <span class="font-mono text-xs text-right font-medium text-th-text w-11">%{{ c.win_rate }}</span>
                         </div>
+                    </td>
+                    <td class="px-4 py-2 font-mono text-[11px] text-right whitespace-nowrap">
+                        {% if c.finishes.has_data %}
+                        {% set ft = c.finishes.taken %}
+                        {% set fg = c.finishes.given %}
+                        <div class="flex flex-col items-end gap-0.5">
+                            {% if ft.count_total > 0 %}
+                            <div title="Alınan: {{ ft.xtreme }} Xtreme, {{ ft.burst }} Burst, {{ ft.over }} Over, {{ ft.spin }} Spin">
+                                <span style="color:var(--fin-xtreme)">{{ ft.xtreme }}X</span>
+                                <span style="color:var(--fin-burst)">{{ ft.burst }}B</span>
+                                <span style="color:var(--fin-over)">{{ ft.over }}O</span>
+                                <span style="color:var(--fin-spin)">{{ ft.spin }}S</span>
+                            </div>
+                            {% endif %}
+                            {% if fg.burst > 0 %}
+                            <span class="text-[10px] {% if fg.pct.burst >= 40 %}text-th-warn font-semibold{% else %}text-th-muted{% endif %}"
+                                  title="Verilen puanların %{{ fg.pct.burst }} kadarı Burst Finish">
+                                Verilen Burst: {{ fg.burst }} (%{{ fg.pct.burst }})
+                            </span>
+                            {% endif %}
+                        </div>
+                        {% else %}
+                        <span class="text-th-dim">—</span>
+                        {% endif %}
                     </td>
                 </tr>
                 {% endfor %}
@@ -246,6 +339,79 @@
     </div>
     {% else %}
     <p class="p-4 text-sm text-th-muted">Kayıtlı kombo verisi yok.</p>
+    {% endif %}
+</section>
+
+<!-- Rakip Bazlı (Head-to-Head) Analitik -->
+<section class="bg-th-surface border border-th-border rounded-[3px]">
+    <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex items-center justify-between">
+        <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Rakiplere Karşı Performans (H2H)</h2>
+        <span class="font-mono text-[11px] text-th-muted">{{ opponent_stats|length }} rakip</span>
+    </div>
+    {% if opponent_stats %}
+    <!-- Mobil Kartlar -->
+    <div class="sm:hidden divide-y divide-th-border2 tabular">
+        {% for opp in opponent_stats %}
+        <div class="p-3.5 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold text-sm text-th-text">{{ opp.name }}</span>
+                <span class="font-mono text-xs font-semibold {% if opp.diff > 0 %}text-th-pos{% elif opp.diff < 0 %}text-th-neg{% else %}text-th-dim{% endif %}">
+                    {% if opp.diff > 0 %}+{% endif %}{{ opp.diff }} Diff
+                </span>
+            </div>
+            <div class="flex items-center justify-between font-mono text-xs text-th-muted">
+                <span>{{ opp.wins }}G-{{ opp.losses }}M (%{{ opp.win_rate }}) · {{ opp.matches }} maç</span>
+                <span>{{ opp.taken }}/{{ opp.given }}</span>
+            </div>
+            <div class="h-1.5 w-full bg-th-surface3 overflow-hidden">
+                <div class="h-full {% if opp.win_rate >= 50 %}bg-th-pos{% else %}bg-th-neg{% endif %}" style="width: {{ opp.win_rate }}%;"></div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    <!-- Masaüstü Tablo -->
+    <div class="hidden sm:block overflow-x-auto">
+        <table class="w-full text-sm text-left border-collapse tabular">
+            <thead class="bg-th-surface2 border-b border-th-border2 font-mono text-[11px] uppercase text-th-muted">
+                <tr>
+                    <th class="px-4 py-2 font-medium">Rakip</th>
+                    <th class="px-3 py-2 font-medium text-right">Maç</th>
+                    <th class="px-3 py-2 font-medium text-right">Turnuva</th>
+                    <th class="px-3 py-2 font-medium text-center">Skor</th>
+                    <th class="px-3 py-2 font-medium text-right min-w-[130px]">Galibiyet %</th>
+                    <th class="px-3 py-2 font-medium text-right">Taken / Given</th>
+                    <th class="px-3 py-2 font-medium text-right">Net Diff</th>
+                    <th class="px-4 py-2 font-medium text-right">Son Maç</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-th-border2">
+                {% for opp in opponent_stats %}
+                <tr class="hover:bg-th-hover transition-colors">
+                    <td class="px-4 py-2 font-semibold text-th-text">{{ opp.name }}</td>
+                    <td class="px-3 py-2 font-mono text-xs text-right text-th-text">{{ opp.matches }}</td>
+                    <td class="px-3 py-2 font-mono text-xs text-right text-th-muted">{{ opp.tournaments_count }}</td>
+                    <td class="px-3 py-2 font-mono text-xs font-semibold text-center text-th-text">{{ opp.wins }}G-{{ opp.losses }}M</td>
+                    <td class="px-3 py-2">
+                        <div class="flex items-center justify-end gap-2">
+                            <div class="w-14 h-1.5 bg-th-surface3 overflow-hidden">
+                                <div class="h-full {% if opp.win_rate >= 50 %}bg-th-pos{% else %}bg-th-neg{% endif %}" style="width: {{ opp.win_rate }}%;"></div>
+                            </div>
+                            <span class="font-mono text-xs text-th-text w-11 text-right">%{{ opp.win_rate }}</span>
+                        </div>
+                    </td>
+                    <td class="px-3 py-2 font-mono text-xs text-right text-th-muted">{{ opp.taken }} / {{ opp.given }}</td>
+                    <td class="px-3 py-2 font-mono text-xs font-semibold text-right {% if opp.diff > 0 %}text-th-pos{% elif opp.diff < 0 %}text-th-neg{% else %}text-th-dim{% endif %}">
+                        {% if opp.diff > 0 %}+{% endif %}{{ opp.diff }}
+                    </td>
+                    <td class="px-4 py-2 font-mono text-xs text-right text-th-muted">{{ opp.last_date }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="p-4 text-xs text-th-muted">Henüz rakip adı girilmiş tur yok. Tur eklerken veya düzenlerken rakip adını girdiğinde Head-to-Head tablosu burada otomatik oluşur.</p>
     {% endif %}
 </section>
 

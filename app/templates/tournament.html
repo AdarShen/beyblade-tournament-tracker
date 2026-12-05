@@ -176,9 +176,9 @@
 
 <!-- SKOR MATRİSİ -->
 <section class="bg-th-surface border border-th-border rounded-[3px] mb-6">
-    <div class="px-4 py-2 border-b border-th-border2 flex flex-wrap items-center justify-between gap-2 bg-th-surface2">
+    <div class="px-3 sm:px-4 py-2 border-b border-th-border2 flex flex-wrap items-center justify-between gap-2 bg-th-surface2">
         <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Skor Matrisi</h2>
-        <span class="text-[11px] text-th-muted">Tur başlığı: G/M değiştir · Hücreye tıkla: +1 Spin / +2 Over-Burst / +3 Xtreme</span>
+        <span class="text-[11px] text-th-muted">Hücreye tıkla: Spin / Over / Burst / Xtreme kaydet · Tur başlığı: G/M</span>
     </div>
 
     {% if tournament.combos %}
@@ -186,7 +186,7 @@
         <table class="w-full text-sm border-collapse tabular">
             <thead>
                 <tr class="border-b border-th-border bg-th-surface2">
-                    <th rowspan="2" class="sticky left-0 z-20 bg-th-surface2 border-r border-th-border px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider text-th-muted min-w-[260px]">
+                    <th rowspan="2" class="sticky left-0 z-20 bg-th-surface2 border-r border-th-border px-2.5 sm:px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider text-th-muted min-w-[164px] sm:min-w-[260px]">
                         Kombolar
                     </th>
                     {% for r in tournament.rounds %}
@@ -251,9 +251,9 @@
                 {% set cimg = combo_thumbs[combo.id] %}
                 {% set chips = combo_part_chips[combo.id] %}
                 <tr class="hover:bg-th-hover transition-colors">
-                    <td class="sticky left-0 z-10 bg-th-surface border-r border-th-border px-3 py-2">
-                        <div class="flex items-center justify-between gap-2">
-                            <div class="flex items-center gap-2 min-w-0">
+                    <td class="sticky left-0 z-10 bg-th-surface border-r border-th-border px-2 sm:px-3 py-2 max-w-[180px] sm:max-w-none">
+                        <div class="flex items-center justify-between gap-1.5 sm:gap-2">
+                            <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
                                 <!-- Slot Sıralama Okları -->
                                 <div class="flex flex-col items-center shrink-0">
                                     <form action="/tournaments/{{ tournament.id }}/combos/{{ combo.id }}/move" method="post">
@@ -276,12 +276,12 @@
                                 {% if cimg %}
                                 <img src="{{ cimg }}" alt="{{ combo.display_name }}" loading="lazy" referrerpolicy="no-referrer"
                                      data-lightbox-src="{{ cimg }}" data-lightbox-title="{{ combo.display_name }}"
-                                     class="bx-zoomable w-9 h-9 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 p-0.5" />
+                                     class="bx-zoomable w-7 h-7 sm:w-9 sm:h-9 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 p-0.5 hidden xs:block sm:block" />
                                 {% endif %}
                                 <div class="min-w-0">
-                                    <div class="font-semibold text-th-text leading-tight">{{ combo.display_name }}</div>
-                                    <div class="font-mono text-[11px] text-th-muted flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
-                                        <span class="px-1 py-0 bg-th-surface2 border border-th-border2 rounded-[2px] text-[10px]">{{ combo.line_type.replace('_', '/') }}</span>
+                                    <div class="font-semibold text-xs sm:text-sm text-th-text leading-tight truncate sm:whitespace-normal" title="{{ combo.display_name }}">{{ combo.display_name }}</div>
+                                    <div class="font-mono text-[10px] sm:text-[11px] text-th-muted flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5">
+                                        <span class="px-1 py-0 bg-th-surface2 border border-th-border2 rounded-[2px] text-[9px] sm:text-[10px]">{{ combo.line_type.replace('_', '/') }}</span>
                                         {% if cw.total is not none %}
                                         <span class="{% if cw.complete %}text-th-text{% else %}text-th-warn{% endif %}"
                                               title="{% for ch in chips %}{{ ch.name }}: {{ '%.2fg'|format(ch.weight_g) if ch.weight_g is not none else '?' }}{% if not loop.last %} | {% endif %}{% endfor %}">
@@ -311,27 +311,61 @@
                     {% set sc = score_map.get((r.id, combo.id)) %}
                     {% set t_val = sc.taken if sc else 0 %}
                     {% set g_val = sc.given if sc else 0 %}
-                    <td class="p-1 text-center border-r border-th-border2">
+                    {% set st = sc.spin_taken if sc else 0 %}
+                    {% set ot = sc.over_taken if sc else 0 %}
+                    {% set bt = sc.burst_taken if sc else 0 %}
+                    {% set xt = sc.xtreme_taken if sc else 0 %}
+                    {% set sg = sc.spin_given if sc else 0 %}
+                    {% set og = sc.over_given if sc else 0 %}
+                    {% set bg = sc.burst_given if sc else 0 %}
+                    {% set xg = sc.xtreme_given if sc else 0 %}
+                    <td class="p-1 text-center border-r border-th-border2 align-middle">
                         <input type="number" inputmode="numeric" min="0" name="value" value="{{ t_val }}"
                             data-score-input="1"
+                            data-round-id="{{ r.id }}"
+                            data-round-label="{{ r.label }}"
+                            data-combo-id="{{ combo.id }}"
+                            data-combo-name="{{ combo.display_name }}"
+                            data-side="taken"
+                            data-fin-spin="{{ st }}"
+                            data-fin-over="{{ ot }}"
+                            data-fin-burst="{{ bt }}"
+                            data-fin-xtreme="{{ xt }}"
                             oninput="syncScoreHeat(this)"
-                            onfocus="this.select(); openQuickScoreBar(this)"
+                            onclick="onScoreCellActivate(this)"
+                            onfocus="onScoreCellFocus(this)"
                             hx-post="/tournaments/{{ tournament.id }}/scores"
                             hx-vals='{"round_id": {{ r.id }}, "combo_id": {{ combo.id }}, "field": "taken"}'
                             hx-trigger="change, keyup changed delay:300ms"
                             hx-swap="none"
                             class="w-12 text-center font-mono text-sm font-semibold text-th-pos bg-transparent border border-transparent hover:border-th-border focus:bg-th-bg focus:border-th-accent focus:outline-none rounded-[2px] py-1 transition {% if t_val == 0 %}bx-score-zero{% endif %}" />
+                        <div id="fin-mini-{{ r.id }}-{{ combo.id }}-taken" class="font-mono text-[9px] leading-none text-th-dim mt-0.5 min-h-[10px] tracking-tighter">
+                            {% if xt %}<span style="color:var(--fin-xtreme)">{{ xt }}X</span> {% endif %}{% if bt %}<span style="color:var(--fin-burst)">{{ bt }}B</span> {% endif %}{% if ot %}<span style="color:var(--fin-over)">{{ ot }}O</span> {% endif %}{% if st %}<span style="color:var(--fin-spin)">{{ st }}S</span>{% endif %}
+                        </div>
                     </td>
-                    <td class="p-1 text-center border-r border-th-border">
+                    <td class="p-1 text-center border-r border-th-border align-middle">
                         <input type="number" inputmode="numeric" min="0" name="value" value="{{ g_val }}"
                             data-score-input="1"
+                            data-round-id="{{ r.id }}"
+                            data-round-label="{{ r.label }}"
+                            data-combo-id="{{ combo.id }}"
+                            data-combo-name="{{ combo.display_name }}"
+                            data-side="given"
+                            data-fin-spin="{{ sg }}"
+                            data-fin-over="{{ og }}"
+                            data-fin-burst="{{ bg }}"
+                            data-fin-xtreme="{{ xg }}"
                             oninput="syncScoreHeat(this)"
-                            onfocus="this.select(); openQuickScoreBar(this)"
+                            onclick="onScoreCellActivate(this)"
+                            onfocus="onScoreCellFocus(this)"
                             hx-post="/tournaments/{{ tournament.id }}/scores"
                             hx-vals='{"round_id": {{ r.id }}, "combo_id": {{ combo.id }}, "field": "given"}'
                             hx-trigger="change, keyup changed delay:300ms"
                             hx-swap="none"
                             class="w-12 text-center font-mono text-sm font-semibold text-th-neg bg-transparent border border-transparent hover:border-th-border focus:bg-th-bg focus:border-th-accent focus:outline-none rounded-[2px] py-1 transition {% if g_val == 0 %}bx-score-zero{% endif %}" />
+                        <div id="fin-mini-{{ r.id }}-{{ combo.id }}-given" class="font-mono text-[9px] leading-none text-th-dim mt-0.5 min-h-[10px] tracking-tighter">
+                            {% if xg %}<span style="color:var(--fin-xtreme)">{{ xg }}X</span> {% endif %}{% if bg %}<span style="color:var(--fin-burst)">{{ bg }}B</span> {% endif %}{% if og %}<span style="color:var(--fin-over)">{{ og }}O</span> {% endif %}{% if sg %}<span style="color:var(--fin-spin)">{{ sg }}S</span>{% endif %}
+                        </div>
                     </td>
                     {% endfor %}
 
@@ -397,16 +431,53 @@
     {% endif %}
 </section>
 
-<!-- Hızlı Beyblade X Puan Giriş Barı (+1 Spin / +2 Over-Burst / +3 Xtreme) -->
+<!-- Gerçek Finish Tipi Giriş Paneli (Mobilde Alt Sheet, Masaüstünde Yüzen Panel) -->
 <div id="bx-quick-score"
      onmousedown="event.preventDefault()"
-     class="hidden fixed z-40 items-center gap-1 p-1 bg-th-surface border border-th-accent shadow-xl font-mono text-[11px]"
+     class="hidden fixed z-40 flex-col gap-2 p-3 sm:p-2.5 bg-th-surface border-t-2 sm:border border-th-accent shadow-2xl font-mono text-xs bottom-14 inset-x-0 sm:bottom-auto sm:inset-x-auto sm:w-[372px]"
      style="border-radius: var(--radius);">
-    <button type="button" onclick="applyQuickScore(1)" class="px-2 py-1 rounded-[2px] bg-th-surface2 hover:bg-th-accent hover:text-th-accent-fg text-th-text font-semibold cursor-pointer transition">+1 <span class="text-[9px] opacity-75">Spin</span></button>
-    <button type="button" onclick="applyQuickScore(2)" class="px-2 py-1 rounded-[2px] bg-th-surface2 hover:bg-th-accent hover:text-th-accent-fg text-th-text font-semibold cursor-pointer transition">+2 <span class="text-[9px] opacity-75">Over/Burst</span></button>
-    <button type="button" onclick="applyQuickScore(3)" class="px-2 py-1 rounded-[2px] bg-th-surface2 hover:bg-th-accent hover:text-th-accent-fg text-th-text font-semibold cursor-pointer transition">+3 <span class="text-[9px] opacity-75">Xtreme</span></button>
-    <button type="button" onclick="applyQuickScore(-1)" class="px-1.5 py-1 rounded-[2px] bg-th-surface2 hover:bg-th-surface3 text-th-muted cursor-pointer">-1</button>
-    <button type="button" onclick="applyQuickScore('reset')" class="px-1.5 py-1 rounded-[2px] bg-th-surface2 hover:bg-th-loss hover:text-white text-th-neg cursor-pointer">0</button>
+    <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-th-border2">
+        <div class="min-w-0 flex items-center gap-1.5">
+            <span id="qs-side-badge" class="px-1.5 py-0.5 rounded-[2px] text-[10px] font-bold uppercase shrink-0">TAKEN</span>
+            <span id="qs-context" class="text-[11px] text-th-text truncate font-sans font-medium"></span>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+            <button type="button" onclick="enableManualKeyboard()" title="Sayısal klavye ile manuel gir"
+                class="sm:hidden px-1.5 py-0.5 rounded-[2px] border border-th-border bg-th-surface2 text-[10px] text-th-muted">123</button>
+            <button type="button" onclick="applyFinish('reset', 1)" title="Bu hücreyi sıfırla"
+                class="px-1.5 py-0.5 rounded-[2px] border border-th-neg-border text-th-neg hover:bg-th-loss hover:text-white text-[10px] cursor-pointer transition">Sıfırla</button>
+            <button type="button" onclick="closeQuickScoreBar()" aria-label="Kapat"
+                class="text-th-muted hover:text-th-text p-1 cursor-pointer">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            </button>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+        {% set fin_defs = [('spin', 'Spin', '+1', 'var(--fin-spin)'), ('over', 'Over', '+2', 'var(--fin-over)'), ('burst', 'Burst', '+2', 'var(--fin-burst)'), ('xtreme', 'Xtreme', '+3', 'var(--fin-xtreme)')] %}
+        {% for fkey, flabel, fpts, fcolor in fin_defs %}
+        <div class="flex flex-col rounded-[2px] border border-th-border bg-th-surface2 overflow-hidden">
+            <button type="button" onclick="applyFinish('{{ fkey }}', 1)"
+                class="flex-1 px-2 py-2.5 sm:py-1.5 text-left hover:bg-th-surface3 active:bg-th-hover cursor-pointer transition">
+                <div class="flex items-center justify-between gap-1">
+                    <span class="inline-flex items-center gap-1 text-th-text font-semibold text-xs">
+                        <span class="w-2 h-2 rounded-full shrink-0" style="background:{{ fcolor }}"></span>
+                        <span>{{ flabel }}</span>
+                    </span>
+                    <span class="text-[11px] font-bold" style="color:{{ fcolor }}">{{ fpts }}</span>
+                </div>
+                <div class="mt-1 flex items-center justify-between text-[10px] text-th-muted">
+                    <span>Adet</span>
+                    <span id="qs-cnt-{{ fkey }}" class="font-bold text-th-text">0</span>
+                </div>
+            </button>
+            <button type="button" id="qs-dec-{{ fkey }}" onclick="applyFinish('{{ fkey }}', -1)"
+                class="border-t border-th-border2 py-1 text-[10px] text-th-dim hover:text-th-neg hover:bg-th-surface3 cursor-pointer transition">
+                −1 Geri Al
+            </button>
+        </div>
+        {% endfor %}
+    </div>
 </div>
 
 <!-- ALT KONTROLLER -->
@@ -656,30 +727,110 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeRoundEditModal();
 });
 
-// Hızlı Beyblade X Puan Popover (+1 Spin / +2 Over-Burst / +3 Xtreme)
+// Gerçek Finish Tipi Giriş Paneli (+1 Spin / +2 Over / +2 Burst / +3 Xtreme)
 let quickScoreInput = null;
+let manualKeyboardMode = false;
+
+function onScoreCellActivate(input) {
+    if (window.innerWidth < 640 && !manualKeyboardMode) {
+        input.readOnly = true;
+        openQuickScoreBar(input);
+    }
+}
+
+function onScoreCellFocus(input) {
+    if (window.innerWidth >= 640 || manualKeyboardMode) {
+        input.readOnly = false;
+        input.select();
+        openQuickScoreBar(input);
+    }
+}
+
+function enableManualKeyboard() {
+    if (!quickScoreInput) return;
+    manualKeyboardMode = true;
+    quickScoreInput.readOnly = false;
+    quickScoreInput.focus();
+    quickScoreInput.select();
+    setTimeout(() => { manualKeyboardMode = false; }, 1000);
+}
+
+function syncQuickScorePadUI() {
+    if (!quickScoreInput) return;
+    const side = quickScoreInput.dataset.side || 'taken';
+    const badge = document.getElementById('qs-side-badge');
+    const ctx = document.getElementById('qs-context');
+    if (badge) {
+        badge.textContent = side === 'taken' ? 'ALINAN' : 'VERİLEN';
+        badge.className = 'px-1.5 py-0.5 rounded-[2px] text-[10px] font-bold uppercase shrink-0 ' + (
+            side === 'taken' ? 'bg-th-win text-white' : 'bg-th-loss text-white'
+        );
+    }
+    if (ctx) {
+        ctx.textContent = `${quickScoreInput.dataset.comboName} · ${quickScoreInput.dataset.roundLabel}`;
+    }
+    for (const ft of ['spin', 'over', 'burst', 'xtreme']) {
+        const cnt = parseInt(quickScoreInput.dataset[`fin${ft.charAt(0).toUpperCase() + ft.slice(1)}`], 10) || 0;
+        const cntEl = document.getElementById(`qs-cnt-${ft}`);
+        const decBtn = document.getElementById(`qs-dec-${ft}`);
+        if (cntEl) cntEl.textContent = String(cnt);
+        if (decBtn) {
+            decBtn.disabled = cnt <= 0;
+            decBtn.style.opacity = cnt <= 0 ? '0.35' : '1';
+        }
+    }
+}
+
+function renderCellFinishMini(roundId, comboId, side, finishes) {
+    const el = document.getElementById(`fin-mini-${roundId}-${comboId}-${side}`);
+    if (!el) return;
+    const parts = [];
+    if (finishes.xtreme) parts.push(`<span style="color:var(--fin-xtreme)">${finishes.xtreme}X</span>`);
+    if (finishes.burst) parts.push(`<span style="color:var(--fin-burst)">${finishes.burst}B</span>`);
+    if (finishes.over) parts.push(`<span style="color:var(--fin-over)">${finishes.over}O</span>`);
+    if (finishes.spin) parts.push(`<span style="color:var(--fin-spin)">${finishes.spin}S</span>`);
+    el.innerHTML = parts.join(' ');
+}
 
 function openQuickScoreBar(input) {
+    if (quickScoreInput && quickScoreInput !== input) {
+        quickScoreInput.classList.remove('ring-1', 'ring-th-accent');
+    }
     quickScoreInput = input;
+    quickScoreInput.classList.add('ring-1', 'ring-th-accent');
     const bar = document.getElementById('bx-quick-score');
     if (!bar) return;
     bar.classList.remove('hidden');
     bar.classList.add('flex');
+    syncQuickScorePadUI();
     positionQuickScoreBar();
 }
 
 function positionQuickScoreBar() {
     const bar = document.getElementById('bx-quick-score');
     if (!bar || !quickScoreInput || bar.classList.contains('hidden')) return;
+    if (window.innerWidth < 640) {
+        bar.style.left = '';
+        bar.style.top = '';
+        return;
+    }
     const rect = quickScoreInput.getBoundingClientRect();
-    const barW = bar.offsetWidth || 290;
+    const barW = bar.offsetWidth || 372;
+    const barH = bar.offsetHeight || 135;
     const left = Math.min(Math.max(8, rect.left + rect.width / 2 - barW / 2), window.innerWidth - barW - 8);
-    const top = rect.bottom + 6;
+    let top = rect.bottom + 6;
+    if (top + barH > window.innerHeight - 12) {
+        top = Math.max(56, rect.top - barH - 6);
+    }
     bar.style.left = `${left}px`;
-    bar.style.top = `${Math.min(top, window.innerHeight - 48)}px`;
+    bar.style.top = `${top}px`;
 }
 
 function closeQuickScoreBar() {
+    if (quickScoreInput) {
+        quickScoreInput.classList.remove('ring-1', 'ring-th-accent');
+        quickScoreInput.readOnly = false;
+    }
     const bar = document.getElementById('bx-quick-score');
     if (bar) {
         bar.classList.add('hidden');
@@ -688,16 +839,58 @@ function closeQuickScoreBar() {
     quickScoreInput = null;
 }
 
-function applyQuickScore(delta) {
+async function applyFinish(finishType, delta) {
     if (!quickScoreInput) return;
-    const cur = parseInt(quickScoreInput.value, 10) || 0;
-    const next = delta === 'reset' ? 0 : Math.max(0, cur + delta);
-    quickScoreInput.value = String(next);
-    syncScoreHeat(quickScoreInput);
-    if (window.htmx) {
-        htmx.trigger(quickScoreInput, 'change');
-    } else {
-        quickScoreInput.dispatchEvent(new Event('change', { bubbles: true }));
+    const input = quickScoreInput;
+    const fd = new FormData();
+    fd.append('round_id', input.dataset.roundId);
+    fd.append('combo_id', input.dataset.comboId);
+    fd.append('side', input.dataset.side);
+    fd.append('finish_type', finishType);
+    fd.append('delta', String(delta));
+
+    if (window.showBxToast) showBxToast('Kaydediliyor...', 'loading');
+    try {
+        const resp = await fetch('/tournaments/{{ tournament.id }}/scores/finish', {
+            method: 'POST',
+            body: fd,
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+
+        input.value = String(data.value);
+        syncScoreHeat(input);
+        input.dataset.finSpin = String(data.finishes.spin);
+        input.dataset.finOver = String(data.finishes.over);
+        input.dataset.finBurst = String(data.finishes.burst);
+        input.dataset.finXtreme = String(data.finishes.xtreme);
+        renderCellFinishMini(data.round_id, data.combo_id, data.side, data.finishes);
+        syncQuickScorePadUI();
+
+        input.classList.remove('bx-saved-flash');
+        void input.offsetWidth;
+        input.classList.add('bx-saved-flash');
+
+        const t = data.totals;
+        const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+        const setHtml = (id, h) => { const el = document.getElementById(id); if (el) el.innerHTML = h; };
+        setTxt(`combo-${data.combo_id}-taken`, t.c_taken);
+        setTxt(`combo-${data.combo_id}-given`, t.c_given);
+        setHtml(`combo-${data.combo_id}-diff`, t.c_diff_html);
+        setTxt(`round-${data.round_id}-taken`, t.r_taken);
+        setTxt(`round-${data.round_id}-given`, t.r_given);
+        setTxt('grand-taken', t.g_taken);
+        setTxt('grand-given', t.g_given);
+        setHtml('grand-diff', t.g_diff_html);
+        setHtml('kpi-grand-diff', t.g_diff_html);
+        setTxt('kpi-grand-tg', `(${t.g_taken} / ${t.g_given})`);
+        if (t.mvp_name !== null) {
+            setTxt('kpi-mvp-name', t.mvp_name);
+            setHtml('kpi-mvp-diff', t.mvp_diff_html);
+        }
+        if (window.showBxToast) showBxToast('Kaydedildi', 'ok');
+    } catch (_err) {
+        if (window.showBxToast) showBxToast('Kayıt hatası — tekrar dene', 'error');
     }
 }
 
@@ -706,6 +899,9 @@ document.addEventListener('click', (e) => {
     if (!bar || bar.classList.contains('hidden')) return;
     if (bar.contains(e.target) || e.target.closest('input[data-score-input]')) return;
     closeQuickScoreBar();
+});
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeQuickScoreBar();
 });
 window.addEventListener('scroll', positionQuickScoreBar, true);
 window.addEventListener('resize', positionQuickScoreBar);

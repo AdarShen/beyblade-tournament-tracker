@@ -15,6 +15,50 @@ from app.models import DeckCombo, DeckComboPart, Part, Round, Tournament
 
 router = APIRouter()
 
+FINISH_WEIGHTS = {"spin": 1, "over": 2, "burst": 2, "xtreme": 3}
+
+
+def _empty_finish_bucket() -> dict:
+    return {
+        "taken": {"spin": 0, "over": 0, "burst": 0, "xtreme": 0},
+        "given": {"spin": 0, "over": 0, "burst": 0, "xtreme": 0},
+    }
+
+
+def _add_score_finishes(bucket: dict, s) -> None:
+    bucket["taken"]["spin"] += s.spin_taken
+    bucket["taken"]["over"] += s.over_taken
+    bucket["taken"]["burst"] += s.burst_taken
+    bucket["taken"]["xtreme"] += s.xtreme_taken
+    bucket["given"]["spin"] += s.spin_given
+    bucket["given"]["over"] += s.over_given
+    bucket["given"]["burst"] += s.burst_given
+    bucket["given"]["xtreme"] += s.xtreme_given
+
+
+def _summarize_finishes(bucket: dict) -> dict:
+    out = {}
+    for side in ("taken", "given"):
+        counts = bucket[side]
+        pts = {k: counts[k] * FINISH_WEIGHTS[k] for k in FINISH_WEIGHTS}
+        pts_total = sum(pts.values())
+        cnt_total = sum(counts.values())
+        pct = {
+            k: round((pts[k] / pts_total) * 100, 1) if pts_total > 0 else 0.0
+            for k in FINISH_WEIGHTS
+        }
+        dominant = max(FINISH_WEIGHTS, key=lambda k: (pts[k], counts[k])) if pts_total > 0 else None
+        out[side] = {
+            **counts,
+            "pts": pts,
+            "pts_total": pts_total,
+            "count_total": cnt_total,
+            "pct": pct,
+            "dominant": dominant,
+        }
+    out["has_data"] = (out["taken"]["count_total"] + out["given"]["count_total"]) > 0
+    return out
+
 
 @router.get("/analytics", response_class=HTMLResponse)
 def analytics_page(
@@ -49,6 +93,8 @@ def analytics_page(
 
     part_acc: dict[int, dict] = {}
     combo_acc: dict[str, dict] = {}
+    opp_acc: dict[str, dict] = {}
+    overall_finishes_raw = _empty_finish_bucket()
 
     for t in tournaments:
         combo_by_id = {c.id: c for c in t.combos}
@@ -58,9 +104,41 @@ def analytics_page(
             if r.is_win:
                 total_wins += 1
 
+            r_taken = sum(s.taken for s in r.scores)
+            r_given = sum(s.given for s in r.scores)
+
+            opp_clean = (r.opponent or "").strip()
+            if opp_clean:
+                opp_key = opp_clean.lower()
+                o_entry = opp_acc.setdefault(
+                    opp_key,
+                    {
+                        "name": opp_clean,
+                        "matches": 0,
+                        "wins": 0,
+                        "losses": 0,
+                        "taken": 0,
+                        "given": 0,
+                        "tournaments": set(),
+                        "last_date": t.event_date,
+                    },
+                )
+                if t.event_date >= o_entry["last_date"]:
+                    o_entry["name"] = opp_clean
+                    o_entry["last_date"] = t.event_date
+                o_entry["matches"] += 1
+                if r.is_win:
+                    o_entry["wins"] += 1
+                else:
+                    o_entry["losses"] += 1
+                o_entry["taken"] += r_taken
+                o_entry["given"] += r_given
+                o_entry["tournaments"].add(t.id)
+
             for s in r.scores:
                 total_taken += s.taken
                 total_given += s.given
+                _add_score_finishes(overall_finishes_raw, s)
 
                 combo = combo_by_id.get(s.deck_combo_id)
                 if not combo:
@@ -81,11 +159,13 @@ def analytics_page(
                         "taken": 0,
                         "given": 0,
                         "weight": core.compute_combo_weight(combo)["total"],
+                        "finishes_raw": _empty_finish_bucket(),
                     },
                 )
                 c_entry["tournaments"].add(t.id)
                 c_entry["taken"] += s.taken
                 c_entry["given"] += s.given
+                _add_score_finishes(c_entry["finishes_raw"], s)
                 if active:
                     c_entry["active_rounds"] += 1
                     c_entry["pos_rounds"] += pos_round
@@ -112,12 +192,14 @@ def analytics_page(
                             "neg_rounds": 0,
                             "taken": 0,
                             "given": 0,
+                            "finishes_raw": _empty_finish_bucket(),
                         },
                     )
                     p_entry["tournaments"].add(t.id)
                     p_entry["combos"].add(combo.display_name)
                     p_entry["taken"] += s.taken
                     p_entry["given"] += s.given
+                    _add_score_finishes(p_entry["finishes_raw"], s)
                     if active:
                         p_entry["active_rounds"] += 1
                         p_entry["pos_rounds"] += pos_round
@@ -134,7 +216,29 @@ def analytics_page(
             "diff_per_round": round(diff / e["active_rounds"], 2) if e["active_rounds"] > 0 else 0.0,
             "point_share": round((e["taken"] / pts_total) * 100, 1) if pts_total > 0 else 0.0,
             "win_rate": round((e["pos_rounds"] / decided) * 100, 1) if decided > 0 else 0.0,
+            "finishes": _summarize_finishes(e["finishes_raw"]),
         }
+
+    opponent_stats = sorted(
+        [
+            {
+                "name": o["name"],
+                "matches": o["matches"],
+                "tournaments_count": len(o["tournaments"]),
+                "wins": o["wins"],
+                "losses": o["losses"],
+                "win_rate": round((o["wins"] / o["matches"]) * 100, 1) if o["matches"] > 0 else 0.0,
+                "taken": o["taken"],
+                "given": o["given"],
+                "diff": o["taken"] - o["given"],
+                "last_date": o["last_date"].strftime("%d.%m.%Y"),
+            }
+            for o in opp_acc.values()
+        ],
+        key=lambda x: (x["matches"], x["diff"], x["win_rate"]),
+        reverse=True,
+    )
+    overall_finishes = _summarize_finishes(overall_finishes_raw)
 
     all_part_stats = [finalize_entry(v) for v in part_acc.values()]
     combo_stats = sorted(
@@ -194,8 +298,10 @@ def analytics_page(
         name="analytics.html",
         context={
             "overall": overall,
+            "overall_finishes": overall_finishes,
             "part_stats": filtered_parts,
             "combo_stats": combo_stats,
+            "opponent_stats": opponent_stats,
             "selected_category": category,
             "selected_tournament_id": selected_tid,
             "all_tournaments": all_tournaments,
@@ -276,6 +382,14 @@ def export_backup_json(db: Session = Depends(get_db)):
                                 "deck_combo_id": s.deck_combo_id,
                                 "taken": s.taken,
                                 "given": s.given,
+                                "spin_taken": s.spin_taken,
+                                "over_taken": s.over_taken,
+                                "burst_taken": s.burst_taken,
+                                "xtreme_taken": s.xtreme_taken,
+                                "spin_given": s.spin_given,
+                                "over_given": s.over_given,
+                                "burst_given": s.burst_given,
+                                "xtreme_given": s.xtreme_given,
                             }
                             for s in r.scores
                         ],

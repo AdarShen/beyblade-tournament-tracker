@@ -88,7 +88,54 @@
                 <span class="font-mono text-[11px] text-th-muted">{{ tournament_cards|length }} kayıt</span>
             </div>
             {% if tournament_cards %}
-            <div class="overflow-x-auto">
+            <!-- Mobil Kart Listesi -->
+            <div class="sm:hidden divide-y divide-th-border2 tabular">
+                {% for item in tournament_cards %}
+                {% set t = item.tournament %}
+                <a href="/tournaments/{{ t.id }}" class="block p-3.5 hover:bg-th-hover active:bg-th-surface3 transition">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="font-semibold text-sm text-th-text">{{ t.name }}</span>
+                                {% if t.placement %}
+                                {% set tier = item.placement_tier %}
+                                <span class="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] {% if tier == 'gold' %}bx-badge-gold{% elif tier == 'silver' %}bx-badge-silver{% elif tier == 'bronze' %}bx-badge-bronze{% elif tier == 'top' %}bx-badge-top{% else %}border border-th-border text-th-muted{% endif %}">
+                                    {{ t.placement }}
+                                </span>
+                                {% endif %}
+                            </div>
+                            <div class="font-mono text-[11px] text-th-muted mt-1">
+                                {{ t.event_date.strftime('%d.%m.%Y') }} · {{ t.format_type }}
+                            </div>
+                        </div>
+                        <div class="text-right shrink-0">
+                            <div class="font-mono text-xs font-semibold text-th-text">{{ item.wins }}G-{{ item.losses }}M</div>
+                            <div class="font-mono text-xs font-semibold mt-0.5 {% if item.diff > 0 %}text-th-pos{% elif item.diff < 0 %}text-th-neg{% else %}text-th-dim{% endif %}">
+                                {% if item.diff > 0 %}+{% endif %}{{ item.diff }} <span class="font-normal text-th-muted text-[10px]">({{ item.taken }}/{{ item.given }})</span>
+                            </div>
+                        </div>
+                    </div>
+                    {% if item.combo_thumbs %}
+                    <div class="flex items-center gap-1.5 mt-2.5 overflow-x-auto bx-no-scrollbar">
+                        {% for ct in item.combo_thumbs %}
+                            {% if ct.image_url %}
+                            <img src="{{ ct.image_url }}" alt="{{ ct.name }}" title="{{ ct.name }}"
+                                 loading="lazy" referrerpolicy="no-referrer"
+                                 class="w-7 h-7 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] p-0.5 shrink-0" />
+                            {% else %}
+                            <span class="font-mono text-[10px] px-1.5 py-0.5 bg-th-surface2 border border-th-border2 text-th-muted rounded-[2px] shrink-0">
+                                {{ ct.name.split(' ')[0] }}
+                            </span>
+                            {% endif %}
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                </a>
+                {% endfor %}
+            </div>
+
+            <!-- Masaüstü Tablo -->
+            <div class="hidden sm:block overflow-x-auto">
                 <table class="w-full text-sm text-left border-collapse tabular">
                     <thead class="bg-th-surface2 border-b border-th-border2 font-mono text-[11px] uppercase text-th-muted">
                         <tr>

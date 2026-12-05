@@ -145,11 +145,11 @@
             </div>
 
             <!-- Kategori Pill Çubuğu -->
-            <div class="flex flex-wrap gap-1.5 font-mono text-[11px]">
+            <div class="flex flex-nowrap sm:flex-wrap gap-1.5 font-mono text-[11px] overflow-x-auto bx-no-scrollbar pb-0.5">
                 {% set cat_pills = [('', 'Tümü', cat_counts['all']), ('blade', 'Blade', cat_counts['blade']), ('cx', 'CX', cat_counts['cx']), ('ratchet', 'Ratchet', cat_counts['ratchet']), ('bit', 'Bit', cat_counts['bit'])] %}
                 {% for key, label, cnt in cat_pills %}
                 <a href="/parts?q={{ q | urlencode }}&category={{ key }}{% if owned_only %}&owned_only=1{% endif %}"
-                   class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] border transition {% if selected_category == key %}bg-th-accent text-th-accent-fg border-th-accent font-semibold{% else %}bg-th-surface border-th-border text-th-muted hover:bg-th-surface3 hover:text-th-text{% endif %}">
+                   class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded-[2px] border transition {% if selected_category == key %}bg-th-accent text-th-accent-fg border-th-accent font-semibold{% else %}bg-th-surface border-th-border text-th-muted hover:bg-th-surface3 hover:text-th-text{% endif %}">
                     <span>{{ label }}</span>
                     <span class="text-[10px] opacity-75">{{ cnt.owned }}/{{ cnt.total }}</span>
                 </a>
@@ -173,7 +173,7 @@
         </div>
 
         <!-- TABLO GÖRÜNÜMÜ -->
-        <div id="parts-view-table" class="max-h-[650px] overflow-y-auto">
+        <div id="parts-view-table" class="sm:max-h-[650px] overflow-x-auto sm:overflow-y-auto">
             <table class="w-full text-sm border-collapse tabular">
                 <thead class="sticky top-0 z-10 bg-th-surface2 border-b border-th-border2 font-mono text-[11px] uppercase text-th-muted">
                     <tr>
@@ -249,7 +249,7 @@
         </div>
 
         <!-- KART (GRİD) GÖRÜNÜMÜ -->
-        <div id="parts-view-grid" class="hidden max-h-[650px] overflow-y-auto p-4">
+        <div id="parts-view-grid" class="hidden sm:max-h-[650px] sm:overflow-y-auto p-3 sm:p-4">
             {% if parts %}
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 tabular">
                 {% for p in parts %}
@@ -485,7 +485,9 @@ document.body.addEventListener('htmx:afterSwap', (evt) => {
 
 document.addEventListener('DOMContentLoaded', () => {
     const savedView = localStorage.getItem('bx_parts_view');
-    if (savedView === 'grid') setPartsView('grid');
+    if (savedView === 'grid' || (!savedView && window.innerWidth < 640)) {
+        setPartsView('grid');
+    }
 });
 </script>
 {% endblock %}
