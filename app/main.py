@@ -184,6 +184,33 @@ def format_diff_badge(diff: int) -> str:
     return '<span class="font-mono text-th-dim">0</span>'
 
 
+def get_placement_tier(placement: Optional[str]) -> Optional[str]:
+    if not placement:
+        return None
+    low = placement.strip().lower()
+    if any(k in low for k in ("1.", "1st", "birinci", "şampiyon", "sampiyon", "winner")):
+        return "gold"
+    if any(k in low for k in ("2.", "2nd", "ikinci")):
+        return "silver"
+    if any(k in low for k in ("3.", "3rd", "üçüncü", "ucuncu")):
+        return "bronze"
+    if any(k in low for k in ("top", "final")):
+        return "top"
+    return "default"
+
+
+def get_combo_thumb(combo: DeckCombo) -> Optional[str]:
+    priority = ("blade", "main_blade", "lock_chip")
+    for role in priority:
+        for dp in combo.parts:
+            if dp.role == role and dp.part and dp.part.image_url:
+                return dp.part.image_url
+    for dp in combo.parts:
+        if dp.part and dp.part.image_url:
+            return dp.part.image_url
+    return None
+
+
 def compute_combo_weight(combo: DeckCombo) -> dict:
     total_parts = len(combo.parts)
     weights = [dp.part.weight_g for dp in combo.parts if dp.part and dp.part.weight_g is not None]
@@ -201,7 +228,9 @@ def home(request: Request, db: Session = Depends(get_db)):
         db.execute(
             select(Tournament)
             .options(
-                selectinload(Tournament.combos),
+                selectinload(Tournament.combos)
+                .selectinload(DeckCombo.parts)
+                .selectinload(DeckComboPart.part),
                 selectinload(Tournament.rounds).selectinload(Round.scores),
             )
             .order_by(Tournament.event_date.desc(), Tournament.id.desc())
@@ -211,11 +240,20 @@ def home(request: Request, db: Session = Depends(get_db)):
     )
 
     tournament_cards = []
+    career_rounds = 0
+    career_wins = 0
+    career_taken = 0
+    career_given = 0
+
     for t in tournaments:
         wins = sum(1 for r in t.rounds if r.is_win)
         losses = sum(1 for r in t.rounds if not r.is_win)
         taken = sum(s.taken for r in t.rounds for s in r.scores)
         given = sum(s.given for r in t.rounds for s in r.scores)
+        career_rounds += len(t.rounds)
+        career_wins += wins
+        career_taken += taken
+        career_given += given
         tournament_cards.append(
             {
                 "tournament": t,
@@ -224,6 +262,11 @@ def home(request: Request, db: Session = Depends(get_db)):
                 "taken": taken,
                 "given": given,
                 "diff": taken - given,
+                "placement_tier": get_placement_tier(t.placement),
+                "combo_thumbs": [
+                    {"name": c.display_name, "image_url": get_combo_thumb(c)}
+                    for c in t.combos
+                ],
             }
         )
 
@@ -240,6 +283,31 @@ def home(request: Request, db: Session = Depends(get_db)):
         .limit(10)
     ).all()
 
+    max_combo_abs_diff = max(
+        (abs(row.total_taken - row.total_given) for row in combo_stats_rows),
+        default=1,
+    ) or 1
+
+    mvp_name = combo_stats_rows[0].display_name if combo_stats_rows else None
+    mvp_diff = (
+        (combo_stats_rows[0].total_taken - combo_stats_rows[0].total_given)
+        if combo_stats_rows
+        else 0
+    )
+
+    career = {
+        "tournaments": len(tournaments),
+        "rounds": career_rounds,
+        "wins": career_wins,
+        "losses": career_rounds - career_wins,
+        "win_rate": round((career_wins / career_rounds) * 100, 1) if career_rounds > 0 else 0.0,
+        "taken": career_taken,
+        "given": career_given,
+        "diff": career_taken - career_given,
+        "mvp_name": mvp_name,
+        "mvp_diff": mvp_diff,
+    }
+
     total_parts = db.execute(select(func.count(Part.id))).scalar_one()
     owned_parts = db.execute(select(func.count(Part.id)).where(Part.owned.is_(True))).scalar_one()
 
@@ -249,6 +317,8 @@ def home(request: Request, db: Session = Depends(get_db)):
         context={
             "tournament_cards": tournament_cards,
             "combo_stats": combo_stats_rows,
+            "max_combo_abs_diff": max_combo_abs_diff,
+            "career": career,
             "total_parts": total_parts,
             "owned_parts": owned_parts,
             "today": date.today().isoformat(),
@@ -343,6 +413,39 @@ def tournament_detail(
 
     wins = sum(1 for r in tournament.rounds if r.is_win)
     losses = sum(1 for r in tournament.rounds if not r.is_win)
+    total_r = wins + losses
+    win_rate = round((wins / total_r) * 100, 1) if total_r > 0 else 0.0
+
+    known_combo_weights = [
+        cw["total"] for cw in combo_weights.values() if cw["total"] is not None
+    ]
+    avg_weight = round(sum(known_combo_weights) / len(known_combo_weights), 2) if known_combo_weights else None
+
+    mvp_combo = None
+    if tournament.combos:
+        best_c = max(
+            tournament.combos,
+            key=lambda c: (combo_totals[c.id]["diff"], combo_totals[c.id]["taken"]),
+        )
+        mvp_combo = {
+            "name": best_c.display_name,
+            "diff": combo_totals[best_c.id]["diff"],
+        }
+
+    combo_thumbs = {c.id: get_combo_thumb(c) for c in tournament.combos}
+    combo_part_chips = {
+        c.id: [
+            {
+                "role": dp.role,
+                "name": dp.part.name,
+                "weight_g": dp.part.weight_g,
+                "image_url": dp.part.image_url,
+            }
+            for dp in c.parts
+            if dp.part
+        ]
+        for c in tournament.combos
+    }
 
     all_parts = db.execute(select(Part).order_by(Part.name.asc())).scalars().all()
     parts_meta = [
@@ -351,6 +454,7 @@ def tournament_detail(
             "category": p.category,
             "weight_g": p.weight_g,
             "owned": bool(p.owned),
+            "image_url": p.image_url,
         }
         for p in all_parts
     ]
@@ -363,15 +467,21 @@ def tournament_detail(
         name="tournament.html",
         context={
             "tournament": tournament,
+            "placement_tier": get_placement_tier(tournament.placement),
             "score_map": score_map,
             "combo_totals": combo_totals,
             "combo_weights": combo_weights,
+            "combo_thumbs": combo_thumbs,
+            "combo_part_chips": combo_part_chips,
             "round_totals": round_totals,
             "grand_taken": grand_taken,
             "grand_given": grand_given,
             "grand_diff": grand_taken - grand_given,
             "wins": wins,
             "losses": losses,
+            "win_rate": win_rate,
+            "avg_weight": avg_weight,
+            "mvp_combo": mvp_combo,
             "parts_meta": parts_meta,
             "owned_count": owned_count,
             "next_swiss": next_swiss,
@@ -590,6 +700,7 @@ def toggle_round_result(tournament_id: int, round_id: int, db: Session = Depends
     rounds = db.execute(select(Round).where(Round.tournament_id == tournament_id)).scalars().all()
     wins = sum(1 for item in rounds if item.is_win)
     losses = sum(1 for item in rounds if not item.is_win)
+    win_rate = round((wins / len(rounds)) * 100, 1) if rounds else 0.0
 
     btn_class = (
         "bg-th-win hover:bg-th-win-hover text-white"
@@ -618,6 +729,8 @@ def toggle_round_result(tournament_id: int, round_id: int, db: Session = Depends
             {opp_html}
         </button>
         <span id="wl-record" hx-swap-oob="true" class="font-mono font-semibold text-th-text">{wins}G - {losses}M</span>
+        <span id="kpi-win-rate" hx-swap-oob="true">%{win_rate}</span>
+        <span id="kpi-wl-sub" hx-swap-oob="true" class="text-xs font-normal text-th-muted">({wins}G-{losses}M)</span>
         """
     )
 
@@ -696,6 +809,25 @@ def update_score(
     ).one()
     g_diff = g_taken - g_given
 
+    combo_rows = db.execute(
+        select(
+            DeckCombo.display_name,
+            func.coalesce(func.sum(RoundScore.taken), 0).label("tk"),
+            func.coalesce(func.sum(RoundScore.given), 0).label("gv"),
+        )
+        .outerjoin(RoundScore, RoundScore.deck_combo_id == DeckCombo.id)
+        .where(DeckCombo.tournament_id == tournament_id)
+        .group_by(DeckCombo.id, DeckCombo.display_name)
+    ).all()
+    mvp_oob = ""
+    if combo_rows:
+        best = max(combo_rows, key=lambda row: (row.tk - row.gv, row.tk))
+        best_diff = best.tk - best.gv
+        mvp_oob = (
+            f'<span id="kpi-mvp-name" hx-swap-oob="true" class="truncate">{html.escape(best.display_name)}</span>'
+            f'<span id="kpi-mvp-diff" hx-swap-oob="true">{format_diff_badge(best_diff)}</span>'
+        )
+
     return HTMLResponse(
         f"""
         <span id="combo-{combo_id}-taken" hx-swap-oob="true">{c_taken}</span>
@@ -706,6 +838,9 @@ def update_score(
         <span id="grand-taken" hx-swap-oob="true">{g_taken}</span>
         <span id="grand-given" hx-swap-oob="true">{g_given}</span>
         <span id="grand-diff" hx-swap-oob="true">{format_diff_badge(g_diff)}</span>
+        <span id="kpi-grand-diff" hx-swap-oob="true">{format_diff_badge(g_diff)}</span>
+        <span id="kpi-grand-tg" hx-swap-oob="true" class="text-xs font-normal text-th-muted">({g_taken} / {g_given})</span>
+        {mvp_oob}
         """
     )
 
@@ -724,14 +859,44 @@ def parts_catalog(
     stmt = select(Part)
     if q.strip():
         stmt = stmt.where(Part.name.ilike(f"%{q.strip()}%"))
-    if category.strip():
-        stmt = stmt.where(Part.category == category.strip())
+    cat = category.strip()
+    if cat == "cx":
+        stmt = stmt.where(Part.category.in_(list(CX_CATEGORIES)))
+    elif cat == "bit":
+        stmt = stmt.where(Part.category.in_(["bit", "ratchet_bit"]))
+    elif cat:
+        stmt = stmt.where(Part.category == cat)
     if owned_only == "1":
         stmt = stmt.where(Part.owned.is_(True))
 
     parts = db.execute(stmt.order_by(Part.owned.desc(), Part.category.asc(), Part.name.asc())).scalars().all()
-    total_owned = db.execute(select(func.count(Part.id)).where(Part.owned.is_(True))).scalar_one()
-    total_all = db.execute(select(func.count(Part.id))).scalar_one()
+    all_cat_rows = db.execute(select(Part.category, Part.owned)).all()
+    total_all = len(all_cat_rows)
+    total_owned = sum(1 for _, ow in all_cat_rows if ow)
+
+    cat_counts: dict[str, dict[str, int]] = {
+        "all": {"owned": total_owned, "total": total_all},
+        "blade": {"owned": 0, "total": 0},
+        "ratchet": {"owned": 0, "total": 0},
+        "bit": {"owned": 0, "total": 0},
+        "cx": {"owned": 0, "total": 0},
+    }
+    for c_key in CATEGORY_LABELS:
+        cat_counts.setdefault(c_key, {"owned": 0, "total": 0})
+
+    for c_name, ow in all_cat_rows:
+        if c_name in cat_counts:
+            cat_counts[c_name]["total"] += 1
+            if ow:
+                cat_counts[c_name]["owned"] += 1
+        if c_name == "ratchet_bit":
+            cat_counts["bit"]["total"] += 1
+            if ow:
+                cat_counts["bit"]["owned"] += 1
+        if c_name in CX_CATEGORIES:
+            cat_counts["cx"]["total"] += 1
+            if ow:
+                cat_counts["cx"]["owned"] += 1
 
     return templates.TemplateResponse(
         request=request,
@@ -739,10 +904,11 @@ def parts_catalog(
         context={
             "parts": parts,
             "q": q,
-            "selected_category": category,
+            "selected_category": cat,
             "owned_only": owned_only == "1",
             "total_owned": total_owned,
             "total_all": total_all,
+            "cat_counts": cat_counts,
             "category_labels": CATEGORY_LABELS,
             "msg": msg,
         },
@@ -1009,7 +1175,26 @@ def analytics_page(
     chart_parts = filtered_parts[:12]
     chart_labels = [p["name"] for p in chart_parts]
     chart_diffs = [p["diff"] for p in chart_parts]
-    chart_win_rates = [p["point_share"] for p in chart_parts]
+    chart_point_shares = [p["point_share"] for p in chart_parts]
+    chart_superior_rates = [p["win_rate"] for p in chart_parts]
+
+    sorted_tourneys = sorted(tournaments, key=lambda t: (t.event_date, t.id))
+    tournament_trend = []
+    for t in sorted_tourneys:
+        t_rounds = len(t.rounds)
+        t_wins = sum(1 for r in t.rounds if r.is_win)
+        t_taken = sum(s.taken for r in t.rounds for s in r.scores)
+        t_given = sum(s.given for r in t.rounds for s in r.scores)
+        tournament_trend.append(
+            {
+                "label": t.name,
+                "date": t.event_date.strftime("%d.%m"),
+                "win_rate": round((t_wins / t_rounds) * 100, 1) if t_rounds > 0 else 0.0,
+                "diff": t_taken - t_given,
+                "wins": t_wins,
+                "losses": t_rounds - t_wins,
+            }
+        )
 
     overall = {
         "tournaments": len(tournaments),
@@ -1034,6 +1219,9 @@ def analytics_page(
             "all_tournaments": all_tournaments,
             "chart_labels": chart_labels,
             "chart_diffs": chart_diffs,
-            "chart_win_rates": chart_win_rates,
+            "chart_win_rates": chart_point_shares,
+            "chart_point_shares": chart_point_shares,
+            "chart_superior_rates": chart_superior_rates,
+            "tournament_trend": tournament_trend,
         },
     )

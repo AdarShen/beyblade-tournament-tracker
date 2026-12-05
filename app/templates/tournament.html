@@ -11,7 +11,7 @@
                 {{ tournament.format_type }}
             </span>
             {% if tournament.placement %}
-            <span class="font-mono text-[11px] px-1.5 py-0.5 bg-th-accent text-th-accent-fg font-semibold rounded-[2px]">
+            <span class="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded-[2px] {% if placement_tier == 'gold' %}bx-badge-gold{% elif placement_tier == 'silver' %}bx-badge-silver{% elif placement_tier == 'bronze' %}bx-badge-bronze{% elif placement_tier == 'top' %}bx-badge-top{% else %}bg-th-accent text-th-accent-fg{% endif %}">
                 {{ tournament.placement }}
             </span>
             {% endif %}
@@ -24,8 +24,9 @@
     </div>
     <div class="flex items-center gap-2 text-xs">
         <a href="/analytics?tournament_id={{ tournament.id }}"
-           class="px-3 py-1.5 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 text-th-text font-medium transition">
-            Turnuva Analitiği
+           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 text-th-text font-medium transition">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+            <span>Turnuva Analitiği</span>
         </a>
         <a href="/"
            class="px-3 py-1.5 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 text-th-text font-medium transition">
@@ -34,10 +35,51 @@
         <form action="/tournaments/{{ tournament.id }}/delete" method="post"
               onsubmit="return confirm('Bu turnuvayı ve tüm skorlarını silmek istediğine emin misin?');">
             <button type="submit"
-                class="px-3 py-1.5 rounded-[2px] border border-th-neg-border bg-th-surface hover:bg-th-loss text-th-neg hover:text-white font-medium transition cursor-pointer">
-                Sil
+                class="inline-flex items-center gap-1 px-3 py-1.5 rounded-[2px] border border-th-neg-border bg-th-surface hover:bg-th-loss text-th-neg hover:text-white font-medium transition cursor-pointer">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                <span>Sil</span>
             </button>
         </form>
+    </div>
+</div>
+
+<!-- Turnuva Özet KPI Şeridi -->
+<div class="grid grid-cols-2 lg:grid-cols-4 bg-th-surface border border-th-border rounded-[3px] divide-y lg:divide-y-0 lg:divide-x divide-th-border2 mb-5 tabular">
+    <div class="px-4 py-3">
+        <div class="font-mono text-[10px] uppercase tracking-wider text-th-muted">Galibiyet Oranı</div>
+        <div class="font-mono text-lg font-semibold text-th-text mt-0.5">
+            <span id="kpi-win-rate">%{{ win_rate }}</span>
+            <span id="kpi-wl-sub" class="text-xs font-normal text-th-muted">({{ wins }}G-{{ losses }}M)</span>
+        </div>
+    </div>
+    <div class="px-4 py-3">
+        <div class="font-mono text-[10px] uppercase tracking-wider text-th-muted">Net Averaj (Diff)</div>
+        <div class="font-mono text-lg font-semibold mt-0.5 flex items-baseline gap-1.5">
+            <span id="kpi-grand-diff">
+                {% if grand_diff > 0 %}<span class="font-mono font-semibold text-th-pos">+{{ grand_diff }}</span>{% elif grand_diff < 0 %}<span class="font-mono font-semibold text-th-neg">{{ grand_diff }}</span>{% else %}<span class="font-mono text-th-dim">0</span>{% endif %}
+            </span>
+            <span id="kpi-grand-tg" class="text-xs font-normal text-th-muted">({{ grand_taken }} / {{ grand_given }})</span>
+        </div>
+    </div>
+    <div class="px-4 py-3">
+        <div class="font-mono text-[10px] uppercase tracking-wider text-th-muted">Ort. Deste Ağırlığı</div>
+        <div class="font-mono text-lg font-semibold text-th-text mt-0.5">
+            {% if avg_weight is not none %}{{ '%.2f'|format(avg_weight) }}g{% else %}<span class="text-th-dim">—</span>{% endif %}
+            <span class="text-xs font-normal text-th-muted">({{ tournament.combos|length }} kombo)</span>
+        </div>
+    </div>
+    <div class="px-4 py-3 min-w-0">
+        <div class="font-mono text-[10px] uppercase tracking-wider text-th-muted">Turnuva MVP</div>
+        {% if mvp_combo %}
+        <div class="mt-0.5 flex items-baseline justify-between gap-2 min-w-0">
+            <span id="kpi-mvp-name" class="text-sm font-semibold text-th-text truncate" title="{{ mvp_combo.name }}">{{ mvp_combo.name }}</span>
+            <span id="kpi-mvp-diff" class="shrink-0">
+                {% if mvp_combo.diff > 0 %}<span class="font-mono font-semibold text-th-pos">+{{ mvp_combo.diff }}</span>{% elif mvp_combo.diff < 0 %}<span class="font-mono font-semibold text-th-neg">{{ mvp_combo.diff }}</span>{% else %}<span class="font-mono text-th-dim">0</span>{% endif %}
+            </span>
+        </div>
+        {% else %}
+        <div class="font-mono text-lg font-semibold text-th-dim mt-0.5">—</div>
+        {% endif %}
     </div>
 </div>
 
@@ -60,7 +102,7 @@
         <table class="w-full text-sm border-collapse tabular">
             <thead>
                 <tr class="border-b border-th-border bg-th-surface2">
-                    <th rowspan="2" class="sticky left-0 z-20 bg-th-surface2 border-r border-th-border px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider text-th-muted min-w-[220px]">
+                    <th rowspan="2" class="sticky left-0 z-20 bg-th-surface2 border-r border-th-border px-3 py-2 text-left font-mono text-[11px] uppercase tracking-wider text-th-muted min-w-[236px]">
                         Kombolar
                     </th>
                     {% for r in tournament.rounds %}
@@ -82,7 +124,10 @@
                             <form action="/tournaments/{{ tournament.id }}/rounds/{{ r.id }}/delete" method="post"
                                   data-label="{{ r.label }}"
                                   onsubmit="return confirm(this.dataset.label + ' turunu silmek istiyor musun?');">
-                                <button type="submit" title="Turu sil" class="text-th-dim hover:text-th-neg text-xs px-0.5 cursor-pointer">×</button>
+                                <button type="submit" title="Turu sil" aria-label="Turu sil"
+                                    class="text-th-dim hover:text-th-neg p-0.5 transition cursor-pointer">
+                                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                                </button>
                             </form>
                         </div>
                     </th>
@@ -108,42 +153,42 @@
                 {% for combo in tournament.combos %}
                 {% set ctot = combo_totals[combo.id] %}
                 {% set cw = combo_weights[combo.id] %}
-                <tr class="hover:bg-th-hover">
+                {% set cimg = combo_thumbs[combo.id] %}
+                {% set chips = combo_part_chips[combo.id] %}
+                <tr class="hover:bg-th-hover transition-colors">
                     <td class="sticky left-0 z-10 bg-th-surface border-r border-th-border px-3 py-2">
-                        {% set ns = namespace(img=None) %}
-                        {% for dp in combo.parts %}
-                            {% if dp.part and dp.part.image_url and ns.img is none %}
-                                {% if dp.role in ['blade', 'main_blade', 'lock_chip'] %}
-                                    {% set ns.img = dp.part.image_url %}
-                                {% endif %}
-                            {% endif %}
-                        {% endfor %}
                         <div class="flex items-center justify-between gap-2">
                             <div class="flex items-center gap-2.5 min-w-0">
-                                {% if ns.img %}
-                                <img src="{{ ns.img }}" alt="{{ combo.display_name }}" loading="lazy" referrerpolicy="no-referrer"
-                                     class="w-9 h-9 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 p-0.5" />
+                                {% if cimg %}
+                                <img src="{{ cimg }}" alt="{{ combo.display_name }}" loading="lazy" referrerpolicy="no-referrer"
+                                     data-lightbox-src="{{ cimg }}" data-lightbox-title="{{ combo.display_name }}"
+                                     class="bx-zoomable w-9 h-9 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 p-0.5" />
                                 {% endif %}
                                 <div class="min-w-0">
-                                <div class="font-semibold text-th-text leading-tight">{{ combo.display_name }}</div>
-                                <div class="font-mono text-[11px] text-th-muted flex items-center gap-2 mt-0.5">
-                                    <span>{{ combo.line_type.replace('_', '/') }}</span>
-                                    {% if cw.total is not none %}
-                                    <span class="{% if cw.complete %}text-th-text{% else %}text-th-warn{% endif %}"
-                                          title="{{ cw.known }}/{{ cw.total_parts }} parçanın ağırlığı kayıtlı">
-                                        {% if not cw.complete %}~{% endif %}{{ '%.2f'|format(cw.total) }}g
-                                    </span>
-                                    {% endif %}
-                                </div>
+                                    <div class="font-semibold text-th-text leading-tight">{{ combo.display_name }}</div>
+                                    <div class="font-mono text-[11px] text-th-muted flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                                        <span class="px-1 py-0 bg-th-surface2 border border-th-border2 rounded-[2px] text-[10px]">{{ combo.line_type.replace('_', '/') }}</span>
+                                        {% if cw.total is not none %}
+                                        <span class="{% if cw.complete %}text-th-text{% else %}text-th-warn{% endif %}"
+                                              title="{% for ch in chips %}{{ ch.name }}: {{ '%.2fg'|format(ch.weight_g) if ch.weight_g is not none else '?' }}{% if not loop.last %} | {% endif %}{% endfor %}">
+                                            {% if not cw.complete %}~{% endif %}{{ '%.2f'|format(cw.total) }}g
+                                        </span>
+                                        {% endif %}
+                                    </div>
                                 </div>
                             </div>
-                            <div class="flex items-center gap-1 shrink-0">
-                                <button type="button" onclick="startEditCombo({{ combo.id }})" title="Komboyu düzenle"
-                                    class="text-th-dim hover:text-th-accent font-mono text-xs px-1 cursor-pointer">✎</button>
+                            <div class="flex items-center gap-0.5 shrink-0">
+                                <button type="button" onclick="startEditCombo({{ combo.id }})" title="Komboyu düzenle" aria-label="Komboyu düzenle"
+                                    class="text-th-dim hover:text-th-accent p-1 transition cursor-pointer">
+                                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+                                </button>
                                 <form action="/tournaments/{{ tournament.id }}/combos/{{ combo.id }}/delete" method="post"
-                                  onsubmit="return confirm('Komboyu desteden silmek istiyor musun?');">
-                                <button type="submit" title="Komboyu sil" class="text-th-dim hover:text-th-neg text-sm px-1 cursor-pointer">×</button>
-                            </form>
+                                      onsubmit="return confirm('Komboyu desteden silmek istiyor musun?');">
+                                    <button type="submit" title="Komboyu sil" aria-label="Komboyu sil"
+                                        class="text-th-dim hover:text-th-neg p-1 transition cursor-pointer">
+                                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                                    </button>
+                                </form>
                             </div>
                         </div>
                     </td>
@@ -153,20 +198,24 @@
                     {% set t_val = sc.taken if sc else 0 %}
                     {% set g_val = sc.given if sc else 0 %}
                     <td class="p-1 text-center border-r border-th-border2">
-                        <input type="number" min="0" name="value" value="{{ t_val }}"
+                        <input type="number" inputmode="numeric" min="0" name="value" value="{{ t_val }}"
+                            oninput="syncScoreHeat(this)"
+                            onfocus="this.select()"
                             hx-post="/tournaments/{{ tournament.id }}/scores"
                             hx-vals='{"round_id": {{ r.id }}, "combo_id": {{ combo.id }}, "field": "taken"}'
                             hx-trigger="change, keyup changed delay:300ms"
                             hx-swap="none"
-                            class="w-12 text-center font-mono text-sm font-medium text-th-pos bg-transparent border border-transparent hover:border-th-border focus:bg-th-bg focus:border-th-accent focus:outline-none rounded-[2px] py-1" />
+                            class="w-12 text-center font-mono text-sm font-semibold text-th-pos bg-transparent border border-transparent hover:border-th-border focus:bg-th-bg focus:border-th-accent focus:outline-none rounded-[2px] py-1 transition {% if t_val == 0 %}bx-score-zero{% endif %}" />
                     </td>
                     <td class="p-1 text-center border-r border-th-border">
-                        <input type="number" min="0" name="value" value="{{ g_val }}"
+                        <input type="number" inputmode="numeric" min="0" name="value" value="{{ g_val }}"
+                            oninput="syncScoreHeat(this)"
+                            onfocus="this.select()"
                             hx-post="/tournaments/{{ tournament.id }}/scores"
                             hx-vals='{"round_id": {{ r.id }}, "combo_id": {{ combo.id }}, "field": "given"}'
                             hx-trigger="change, keyup changed delay:300ms"
                             hx-swap="none"
-                            class="w-12 text-center font-mono text-sm font-medium text-th-neg bg-transparent border border-transparent hover:border-th-border focus:bg-th-bg focus:border-th-accent focus:outline-none rounded-[2px] py-1" />
+                            class="w-12 text-center font-mono text-sm font-semibold text-th-neg bg-transparent border border-transparent hover:border-th-border focus:bg-th-bg focus:border-th-accent focus:outline-none rounded-[2px] py-1 transition {% if g_val == 0 %}bx-score-zero{% endif %}" />
                     </td>
                     {% endfor %}
 
@@ -240,7 +289,7 @@
             <h3 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text" id="combo-form-title">Kombo Ekle</h3>
             <div class="flex flex-wrap items-center gap-3">
                 <label class="flex items-center gap-1.5 text-xs text-th-text cursor-pointer select-none">
-                    <input type="checkbox" id="only-owned-toggle" onchange="refreshDatalists()"
+                    <input type="checkbox" id="only-owned-toggle" onchange="onOwnedToggleChange()"
                         class="accent-th-accent" />
                     <span>Sadece elimdekiler ({{ owned_count }})</span>
                 </label>
@@ -257,51 +306,51 @@
             <input type="hidden" name="line_type" id="line_type_input" value="BX_UX" />
 
             <div id="bx-fields" class="grid grid-cols-1 gap-3">
-                <div>
+                <div class="relative bx-combobox-wrap">
                     <label class="block text-xs font-medium text-th-muted mb-1">Blade *</label>
-                    <input list="list-blade" name="blade_name" id="input-blade" required placeholder="Wizard Rod"
+                    <input type="text" autocomplete="off" name="blade_name" id="input-blade" data-part-cat="blade" required placeholder="Wizard Rod"
                         oninput="updateLiveWeight()"
                         class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
             </div>
 
             <div id="cx-fields" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div>
+                <div class="relative bx-combobox-wrap">
                     <label class="block text-xs font-medium text-th-muted mb-1">Lock Chip *</label>
-                    <input list="list-lock_chip" name="lock_chip_name" id="input-lock_chip" placeholder="Valkyrie"
+                    <input type="text" autocomplete="off" name="lock_chip_name" id="input-lock_chip" data-part-cat="lock_chip" placeholder="Valkyrie"
                         oninput="updateLiveWeight()"
                         class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
-                <div>
+                <div class="relative bx-combobox-wrap">
                     <label class="block text-xs font-medium text-th-muted mb-1">Main Blade *</label>
-                    <input list="list-main_blade" name="main_blade_name" id="input-main_blade" placeholder="Volt"
+                    <input type="text" autocomplete="off" name="main_blade_name" id="input-main_blade" data-part-cat="main_blade" placeholder="Volt"
                         oninput="updateLiveWeight()"
                         class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
-                <div>
+                <div class="relative bx-combobox-wrap">
                     <label class="block text-xs font-medium text-th-muted mb-1">Over Blade (ops.)</label>
-                    <input list="list-over_blade" name="over_blade_name" id="input-over_blade" placeholder="Varsa seç"
+                    <input type="text" autocomplete="off" name="over_blade_name" id="input-over_blade" data-part-cat="over_blade" placeholder="Varsa seç"
                         oninput="updateLiveWeight()"
                         class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
-                <div>
+                <div class="relative bx-combobox-wrap">
                     <label class="block text-xs font-medium text-th-muted mb-1">Assist Blade *</label>
-                    <input list="list-assist_blade" name="assist_blade_name" id="input-assist_blade" placeholder="Slash"
+                    <input type="text" autocomplete="off" name="assist_blade_name" id="input-assist_blade" data-part-cat="assist_blade" placeholder="Slash"
                         oninput="updateLiveWeight()"
                         class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
+                <div class="relative bx-combobox-wrap">
                     <label class="block text-xs font-medium text-th-muted mb-1">Ratchet <span class="text-th-dim font-normal">(entegre bitse boş)</span></label>
-                    <input list="list-ratchet" name="ratchet_name" id="input-ratchet" placeholder="9-60"
+                    <input type="text" autocomplete="off" name="ratchet_name" id="input-ratchet" data-part-cat="ratchet" placeholder="9-60"
                         oninput="updateLiveWeight()"
                         class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
-                <div>
+                <div class="relative bx-combobox-wrap">
                     <label class="block text-xs font-medium text-th-muted mb-1">Bit *</label>
-                    <input list="list-bit" name="bit_name" id="input-bit" required placeholder="Rush, Ball, Free Ball"
+                    <input type="text" autocomplete="off" name="bit_name" id="input-bit" data-part-cat="bit" required placeholder="Rush, Ball, Free Ball"
                         oninput="updateLiveWeight()"
                         class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 </div>
@@ -323,14 +372,6 @@
                 </div>
             </div>
         </form>
-
-        <datalist id="list-blade"></datalist>
-        <datalist id="list-lock_chip"></datalist>
-        <datalist id="list-main_blade"></datalist>
-        <datalist id="list-over_blade"></datalist>
-        <datalist id="list-assist_blade"></datalist>
-        <datalist id="list-ratchet"></datalist>
-        <datalist id="list-bit"></datalist>
     </section>
 
     <!-- Tur Ekle -->
@@ -376,7 +417,7 @@
                     </div>
                 </div>
                 <button type="submit"
-                    class="w-full py-1.5 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold font-medium text-sm transition cursor-pointer">
+                    class="w-full py-1.5 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold text-sm transition cursor-pointer">
                     Tur Sütunu Ekle
                 </button>
             </form>
@@ -400,6 +441,15 @@ const COMBO_DATA = {
     },
     {% endfor %}
 };
+
+function syncScoreHeat(el) {
+    const val = parseInt(el.value, 10);
+    if (!val || val <= 0) {
+        el.classList.add('bx-score-zero');
+    } else {
+        el.classList.remove('bx-score-zero');
+    }
+}
 
 function startEditCombo(comboId) {
     const data = COMBO_DATA[comboId];
@@ -452,11 +502,14 @@ function cancelEditCombo() {
 }
 
 const PART_LOOKUP = {};
+const PARTS_BY_CAT = {};
 
 for (const p of PARTS_META) {
     const bucket = p.category === 'ratchet_bit' ? 'bit' : p.category;
     if (!PART_LOOKUP[bucket]) PART_LOOKUP[bucket] = {};
+    if (!PARTS_BY_CAT[bucket]) PARTS_BY_CAT[bucket] = [];
     PART_LOOKUP[bucket][p.name.toLowerCase()] = p;
+    PARTS_BY_CAT[bucket].push(p);
 }
 
 function setComboLine(line) {
@@ -465,7 +518,6 @@ function setComboLine(line) {
     const cx = document.getElementById('cx-fields');
     const btnBx = document.getElementById('btn-bx');
     const btnCx = document.getElementById('btn-cx');
-
     const reqBx = ['input-blade'];
     const reqCx = ['input-lock_chip', 'input-main_blade', 'input-assist_blade'];
 
@@ -487,27 +539,153 @@ function setComboLine(line) {
     updateLiveWeight();
 }
 
-function refreshDatalists() {
+function onOwnedToggleChange() {
     const onlyOwned = document.getElementById('only-owned-toggle').checked;
     localStorage.setItem('bx_only_owned', onlyOwned ? '1' : '0');
+}
 
-    const lists = ['blade', 'lock_chip', 'main_blade', 'over_blade', 'assist_blade', 'ratchet', 'bit'];
-    for (const cat of lists) {
-        const dl = document.getElementById('list-' + cat);
-        if (!dl) continue;
-        dl.innerHTML = '';
-        for (const p of PARTS_META) {
-            const pCat = p.category === 'ratchet_bit' ? 'bit' : p.category;
-            if (pCat !== cat) continue;
-            if (onlyOwned && !p.owned) continue;
-            const opt = document.createElement('option');
-            opt.value = p.name;
-            if (p.weight_g !== null) {
-                opt.label = `${p.name} (${p.weight_g.toFixed(2)} g)`;
-            }
-            dl.appendChild(opt);
-        }
+// Özel Görselli & Tema Uyumlu Parça Combobox
+let activeCombobox = null;
+
+function closeActiveCombobox() {
+    if (activeCombobox) {
+        activeCombobox.panel.remove();
+        activeCombobox = null;
     }
+}
+
+function escapeHtml(str) {
+    return str.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function getFilteredParts(cat, query) {
+    const onlyOwned = document.getElementById('only-owned-toggle')?.checked;
+    const pool = PARTS_BY_CAT[cat] || [];
+    const q = query.trim().toLowerCase();
+    const matched = pool.filter(p => {
+        if (onlyOwned && !p.owned) return false;
+        if (!q) return true;
+        return p.name.toLowerCase().includes(q);
+    });
+    matched.sort((a, b) => {
+        const aStarts = q && a.name.toLowerCase().startsWith(q) ? 0 : 1;
+        const bStarts = q && b.name.toLowerCase().startsWith(q) ? 0 : 1;
+        if (aStarts !== bStarts) return aStarts - bStarts;
+        if (a.owned !== b.owned) return a.owned ? -1 : 1;
+        return a.name.localeCompare(b.name);
+    });
+    return matched.slice(0, 40);
+}
+
+function renderCombobox(input) {
+    const cat = input.dataset.partCat;
+    const items = getFilteredParts(cat, input.value);
+
+    let panel;
+    if (activeCombobox && activeCombobox.input === input) {
+        panel = activeCombobox.panel;
+        activeCombobox.items = items;
+        activeCombobox.idx = items.length ? 0 : -1;
+    } else {
+        closeActiveCombobox();
+        panel = document.createElement('div');
+        panel.className = 'bx-combo-dropdown absolute left-0 right-0 top-full mt-1 z-40 py-1';
+        input.parentElement.appendChild(panel);
+        activeCombobox = { input, panel, items, idx: items.length ? 0 : -1 };
+    }
+
+    if (!items.length) {
+        panel.innerHTML = '<div class="px-3 py-2 font-mono text-xs text-th-dim">Eşleşen parça yok</div>';
+        return;
+    }
+
+    panel.innerHTML = items.map((p, i) => {
+        const thumb = p.image_url
+            ? `<img src="${escapeHtml(p.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" class="w-6 h-6 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 p-0.5" />`
+            : `<span class="w-6 h-6 bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 inline-flex items-center justify-center font-mono text-[9px] text-th-dim">—</span>`;
+        const envBadge = p.owned
+            ? `<span class="font-mono text-[9px] px-1 py-0 border border-th-accent text-th-accent rounded-[2px]">ENV</span>`
+            : '';
+        const weight = p.weight_g !== null
+            ? `<span class="font-mono text-[11px] text-th-muted shrink-0">${p.weight_g.toFixed(2)}g</span>`
+            : '';
+        return `
+            <button type="button" data-combo-idx="${i}"
+                class="bx-combo-option w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs text-th-text cursor-pointer transition ${i === 0 ? 'is-active' : ''}">
+                <span class="flex items-center gap-2 min-w-0">
+                    ${thumb}
+                    <span class="font-medium truncate">${escapeHtml(p.name)}</span>
+                    ${envBadge}
+                </span>
+                ${weight}
+            </button>
+        `;
+    }).join('');
+
+    panel.querySelectorAll('[data-combo-idx]').forEach(btn => {
+        btn.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            const chosen = activeCombobox.items[Number(btn.dataset.comboIdx)];
+            if (chosen) {
+                input.value = chosen.name;
+                updateLiveWeight();
+            }
+            closeActiveCombobox();
+        });
+    });
+}
+
+function setComboboxActiveIdx(nextIdx) {
+    if (!activeCombobox || !activeCombobox.items.length) return;
+    const len = activeCombobox.items.length;
+    activeCombobox.idx = ((nextIdx % len) + len) % len;
+    const opts = activeCombobox.panel.querySelectorAll('.bx-combo-option');
+    opts.forEach((o, i) => {
+        if (i === activeCombobox.idx) {
+            o.classList.add('is-active');
+            o.scrollIntoView({ block: 'nearest' });
+        } else {
+            o.classList.remove('is-active');
+        }
+    });
+}
+
+function initCustomComboboxes() {
+    document.querySelectorAll('input[data-part-cat]').forEach(input => {
+        input.addEventListener('focus', () => renderCombobox(input));
+        input.addEventListener('input', () => renderCombobox(input));
+        input.addEventListener('blur', () => {
+            setTimeout(() => {
+                if (activeCombobox && activeCombobox.input === input) closeActiveCombobox();
+            }, 120);
+        });
+        input.addEventListener('keydown', (e) => {
+            if (!activeCombobox || activeCombobox.input !== input) {
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    renderCombobox(input);
+                }
+                return;
+            }
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setComboboxActiveIdx(activeCombobox.idx + 1);
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setComboboxActiveIdx(activeCombobox.idx - 1);
+            } else if (e.key === 'Enter' && activeCombobox.idx >= 0) {
+                e.preventDefault();
+                const chosen = activeCombobox.items[activeCombobox.idx];
+                if (chosen) {
+                    input.value = chosen.name;
+                    updateLiveWeight();
+                }
+                closeActiveCombobox();
+            } else if (e.key === 'Escape') {
+                closeActiveCombobox();
+            }
+        });
+    });
 }
 
 function updateLiveWeight() {
@@ -569,7 +747,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (saved === '1' && {{ owned_count }} > 0) {
         document.getElementById('only-owned-toggle').checked = true;
     }
-    refreshDatalists();
+    initCustomComboboxes();
     updateLiveWeight();
 });
 </script>

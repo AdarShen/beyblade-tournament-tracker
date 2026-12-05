@@ -3,8 +3,8 @@
 
 {% block content %}
 {% if msg %}
-<div class="mb-5 px-3.5 py-2.5 rounded-[2px] bg-th-surface border border-th-border text-th-text text-sm">
-    {{ msg }}
+<div class="mb-5 px-3.5 py-2.5 rounded-[2px] bg-th-surface border border-th-border text-th-text text-sm flex items-center justify-between gap-3">
+    <span>{{ msg }}</span>
 </div>
 {% endif %}
 
@@ -22,10 +22,11 @@
                 <p class="text-xs text-th-muted leading-relaxed">
                     Elindeki parçaları işaretle ve tarttığın gramajları gir. Değerler anında kaydedilir ve kombo kurarken toplam ağırlık olarak hesaplanır.
                 </p>
-                <form action="/parts/sync-wiki" method="post">
-                    <button type="submit"
-                        class="w-full py-1.5 rounded-[2px] border border-th-border bg-th-surface2 hover:bg-th-surface3 text-th-text text-xs font-medium transition cursor-pointer">
-                        Beyblade Wiki'den Senkronize Et
+                <form action="/parts/sync-wiki" method="post" onsubmit="startWikiSync(this)">
+                    <button type="submit" id="wiki-sync-btn"
+                        class="w-full inline-flex items-center justify-center gap-2 py-1.5 rounded-[2px] border border-th-border bg-th-surface2 hover:bg-th-surface3 text-th-text text-xs font-medium transition cursor-pointer">
+                        <svg id="wiki-sync-icon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                        <span id="wiki-sync-text">Beyblade Wiki'den Senkronize Et</span>
                     </button>
                 </form>
             </div>
@@ -63,7 +64,7 @@
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-th-muted mb-1">Ağırlık (g)</label>
-                        <input type="text" name="weight_g" placeholder="35.42"
+                        <input type="text" inputmode="decimal" name="weight_g" placeholder="35.42"
                             class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm font-mono text-th-text focus:border-th-accent focus:outline-none" />
                     </div>
                 </div>
@@ -76,28 +77,56 @@
                     <input type="checkbox" name="owned" value="1" checked class="accent-th-accent" />
                     <span>Envanterimde (Elimde)</span>
                 </label>
-                <button type="submit" class="w-full py-1.5 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold font-medium text-sm transition cursor-pointer">
+                <button type="submit" class="w-full py-1.5 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold text-sm transition cursor-pointer">
                     Kaydet
                 </button>
             </form>
         </section>
     </div>
 
-    <!-- Sağ: Parça Tablosu -->
+    <!-- Sağ: Parça Kataloğu -->
     <section class="lg:col-span-8 bg-th-surface border border-th-border rounded-[3px]">
         <div class="p-4 border-b border-th-border2 bg-th-surface2 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Parça Kataloğu ({{ parts|length }})</h2>
-                <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-xs font-mono">
-                    <a href="/parts?q={{ q | urlencode }}&category={{ selected_category | urlencode }}"
-                       class="px-2.5 py-1 {% if not owned_only %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
-                        Tümü
-                    </a>
-                    <a href="/parts?q={{ q | urlencode }}&category={{ selected_category | urlencode }}&owned_only=1"
-                       class="px-2.5 py-1 border-l border-th-border {% if owned_only %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
-                        Elimdekiler
-                    </a>
+                <div class="flex items-center gap-2">
+                    <!-- Tablo / Kart Görünüm Geçişi -->
+                    <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-xs font-mono">
+                        <button type="button" id="view-btn-table" onclick="setPartsView('table')" title="Tablo görünümü"
+                            class="inline-flex items-center gap-1 px-2 py-1 bg-th-accent text-th-accent-fg font-semibold cursor-pointer">
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
+                            <span class="hidden sm:inline">Tablo</span>
+                        </button>
+                        <button type="button" id="view-btn-grid" onclick="setPartsView('grid')" title="Kart görünümü"
+                            class="inline-flex items-center gap-1 px-2 py-1 border-l border-th-border bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer">
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+                            <span class="hidden sm:inline">Kart</span>
+                        </button>
+                    </div>
+
+                    <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-xs font-mono">
+                        <a href="/parts?q={{ q | urlencode }}&category={{ selected_category | urlencode }}"
+                           class="px-2.5 py-1 {% if not owned_only %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
+                            Tümü
+                        </a>
+                        <a href="/parts?q={{ q | urlencode }}&category={{ selected_category | urlencode }}&owned_only=1"
+                           class="px-2.5 py-1 border-l border-th-border {% if owned_only %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
+                            Elimdekiler
+                        </a>
+                    </div>
                 </div>
+            </div>
+
+            <!-- Kategori Pill Çubuğu -->
+            <div class="flex flex-wrap gap-1.5 font-mono text-[11px]">
+                {% set cat_pills = [('', 'Tümü', cat_counts['all']), ('blade', 'Blade', cat_counts['blade']), ('cx', 'CX', cat_counts['cx']), ('ratchet', 'Ratchet', cat_counts['ratchet']), ('bit', 'Bit', cat_counts['bit'])] %}
+                {% for key, label, cnt in cat_pills %}
+                <a href="/parts?q={{ q | urlencode }}&category={{ key }}{% if owned_only %}&owned_only=1{% endif %}"
+                   class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] border transition {% if selected_category == key %}bg-th-accent text-th-accent-fg border-th-accent font-semibold{% else %}bg-th-surface border-th-border text-th-muted hover:bg-th-surface3 hover:text-th-text{% endif %}">
+                    <span>{{ label }}</span>
+                    <span class="text-[10px] opacity-75">{{ cnt.owned }}/{{ cnt.total }}</span>
+                </a>
+                {% endfor %}
             </div>
 
             <form method="get" action="/parts" class="flex flex-wrap gap-2">
@@ -105,8 +134,9 @@
                 <input type="text" name="q" value="{{ q }}" placeholder="Parça ara (Wizard, 9-60, Rush)..."
                     class="flex-1 min-w-[180px] rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 <select name="category" onchange="this.form.submit()"
-                    class="rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text">
+                    class="rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none">
                     <option value="">Tüm Kategoriler</option>
+                    <option value="cx" {% if selected_category == 'cx' %}selected{% endif %}>Tüm CX Parçaları</option>
                     {% for key, label in category_labels.items() %}
                     <option value="{{ key }}" {% if selected_category == key %}selected{% endif %}>{{ label }}</option>
                     {% endfor %}
@@ -115,9 +145,10 @@
             </form>
         </div>
 
-        <div class="max-h-[650px] overflow-y-auto">
+        <!-- TABLO GÖRÜNÜMÜ -->
+        <div id="parts-view-table" class="max-h-[650px] overflow-y-auto">
             <table class="w-full text-sm border-collapse tabular">
-                <thead class="sticky top-0 bg-th-surface2 border-b border-th-border2 font-mono text-[11px] uppercase text-th-muted">
+                <thead class="sticky top-0 z-10 bg-th-surface2 border-b border-th-border2 font-mono text-[11px] uppercase text-th-muted">
                     <tr>
                         <th class="px-4 py-2 text-left font-medium">Parça</th>
                         <th class="px-3 py-2 text-left font-medium">Kategori</th>
@@ -127,12 +158,13 @@
                 </thead>
                 <tbody class="divide-y divide-th-border2">
                     {% for p in parts %}
-                    <tr class="hover:bg-th-hover">
+                    <tr class="hover:bg-th-hover transition-colors">
                         <td class="px-4 py-1.5 font-medium text-th-text">
                             <div class="flex items-center gap-2.5">
                                 {% if p.image_url %}
                                 <img src="{{ p.image_url }}" alt="{{ p.name }}" loading="lazy" referrerpolicy="no-referrer"
-                                     class="w-8 h-8 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 p-0.5" />
+                                     data-lightbox-src="{{ p.image_url }}" data-lightbox-title="{{ p.name }}"
+                                     class="bx-zoomable w-8 h-8 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 p-0.5" />
                                 {% else %}
                                 <div class="w-8 h-8 bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 flex items-center justify-center font-mono text-[10px] text-th-dim">—</div>
                                 {% endif %}
@@ -142,7 +174,9 @@
                         <td class="px-3 py-2 font-mono text-xs text-th-muted">{{ category_labels.get(p.category, p.category) }}</td>
                         <td class="px-3 py-1.5 text-right">
                             <div class="inline-flex items-center gap-1">
-                                <input type="number" step="0.01" min="0" name="weight_g"
+                                <input type="number" inputmode="decimal" step="0.01" min="0" name="weight_g"
+                                    data-weight-sync="{{ p.id }}"
+                                    oninput="syncPartWeightInputs({{ p.id }}, this.value, this)"
                                     value="{{ '%.2f'|format(p.weight_g) if p.weight_g is not none else '' }}"
                                     placeholder="0.00"
                                     hx-post="/parts/{{ p.id }}/weight"
@@ -153,7 +187,7 @@
                                 <span id="w-status-{{ p.id }}" class="w-6 text-left font-mono text-[10px]"></span>
                             </div>
                         </td>
-                        <td class="px-4 py-1.5 text-right">
+                        <td class="px-4 py-1.5 text-right" data-owned-cell="{{ p.id }}">
                             <button
                                 hx-post="/parts/{{ p.id }}/toggle-owned"
                                 hx-swap="outerHTML"
@@ -170,6 +204,116 @@
                 </tbody>
             </table>
         </div>
+
+        <!-- KART (GRİD) GÖRÜNÜMÜ -->
+        <div id="parts-view-grid" class="hidden max-h-[650px] overflow-y-auto p-4">
+            {% if parts %}
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 tabular">
+                {% for p in parts %}
+                <div class="bg-th-surface2 border border-th-border2 hover:border-th-border rounded-[2px] p-3 flex flex-col justify-between gap-2.5 transition">
+                    <div class="flex items-start justify-between gap-2">
+                        <span class="font-mono text-[10px] uppercase text-th-muted truncate">{{ category_labels.get(p.category, p.category) }}</span>
+                        <div data-owned-cell="{{ p.id }}">
+                            <button
+                                hx-post="/parts/{{ p.id }}/toggle-owned"
+                                hx-swap="outerHTML"
+                                class="px-2 py-0.5 rounded-[2px] border text-[11px] font-medium transition cursor-pointer {% if p.owned %}bg-th-accent hover:bg-th-accent-hover text-th-accent-fg border-th-accent font-semibold{% else %}bg-th-surface hover:bg-th-surface3 text-th-muted border-th-border{% endif %}">
+                                {% if p.owned %}Elimde{% else %}Yok{% endif %}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col items-center text-center gap-2 py-1">
+                        {% if p.image_url %}
+                        <img src="{{ p.image_url }}" alt="{{ p.name }}" loading="lazy" referrerpolicy="no-referrer"
+                             data-lightbox-src="{{ p.image_url }}" data-lightbox-title="{{ p.name }}"
+                             class="bx-zoomable w-16 h-16 object-contain bg-th-surface border border-th-border2 rounded-[2px] p-1" />
+                        {% else %}
+                        <div class="w-16 h-16 bg-th-surface border border-th-border2 rounded-[2px] flex items-center justify-center font-mono text-xs text-th-dim">—</div>
+                        {% endif %}
+                        <div class="text-xs font-semibold text-th-text leading-snug line-clamp-2">{{ p.name }}</div>
+                    </div>
+
+                    <div class="flex items-center justify-between gap-1 pt-2 border-t border-th-border2">
+                        <span class="font-mono text-[10px] uppercase text-th-dim">Ağırlık</span>
+                        <div class="inline-flex items-center gap-1">
+                            <input type="number" inputmode="decimal" step="0.01" min="0" name="weight_g"
+                                data-weight-sync="{{ p.id }}"
+                                oninput="syncPartWeightInputs({{ p.id }}, this.value, this)"
+                                value="{{ '%.2f'|format(p.weight_g) if p.weight_g is not none else '' }}"
+                                placeholder="0.00"
+                                hx-post="/parts/{{ p.id }}/weight"
+                                hx-trigger="change, keyup changed delay:450ms"
+                                hx-swap="none"
+                                class="w-16 text-right font-mono text-xs rounded-[2px] bg-th-surface border border-th-border focus:border-th-accent focus:outline-none px-1.5 py-0.5 text-th-text" />
+                            <span class="font-mono text-[11px] text-th-dim">g</span>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="py-6 text-center text-sm text-th-muted">Eşleşen parça bulunamadı.</p>
+            {% endif %}
+        </div>
     </section>
 </div>
+
+<script>
+function setPartsView(view) {
+    const tbl = document.getElementById('parts-view-table');
+    const grd = document.getElementById('parts-view-grid');
+    const btnTbl = document.getElementById('view-btn-table');
+    const btnGrd = document.getElementById('view-btn-grid');
+    if (!tbl || !grd) return;
+
+    localStorage.setItem('bx_parts_view', view);
+    if (view === 'grid') {
+        tbl.classList.add('hidden');
+        grd.classList.remove('hidden');
+        btnGrd.className = 'inline-flex items-center gap-1 px-2 py-1 border-l border-th-border bg-th-accent text-th-accent-fg font-semibold cursor-pointer';
+        btnTbl.className = 'inline-flex items-center gap-1 px-2 py-1 bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer';
+    } else {
+        grd.classList.add('hidden');
+        tbl.classList.remove('hidden');
+        btnTbl.className = 'inline-flex items-center gap-1 px-2 py-1 bg-th-accent text-th-accent-fg font-semibold cursor-pointer';
+        btnGrd.className = 'inline-flex items-center gap-1 px-2 py-1 border-l border-th-border bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer';
+    }
+}
+
+function syncPartWeightInputs(partId, value, sourceEl) {
+    document.querySelectorAll(`input[data-weight-sync="${partId}"]`).forEach(el => {
+        if (el !== sourceEl) el.value = value;
+    });
+}
+
+function startWikiSync(form) {
+    const btn = document.getElementById('wiki-sync-btn');
+    const icon = document.getElementById('wiki-sync-icon');
+    const txt = document.getElementById('wiki-sync-text');
+    if (btn) btn.disabled = true;
+    if (icon) icon.classList.add('animate-spin');
+    if (txt) txt.textContent = 'Senkronize ediliyor...';
+}
+
+// Tablo ve Kart görünümlerinde Elimde/Yok buton durumunu eşit tut
+document.body.addEventListener('htmx:afterSwap', (evt) => {
+    const swapped = evt.detail.elt;
+    if (!swapped || swapped.tagName !== 'BUTTON') return;
+    const cell = swapped.closest('[data-owned-cell]');
+    if (!cell) return;
+    const partId = cell.dataset.ownedCell;
+    const isOwned = swapped.textContent.trim() === 'Elimde';
+    document.querySelectorAll(`[data-owned-cell="${partId}"] button`).forEach(btn => {
+        if (btn === swapped) return;
+        btn.textContent = isOwned ? 'Elimde' : 'Yok';
+        btn.className = swapped.className;
+    });
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+    const savedView = localStorage.getItem('bx_parts_view');
+    if (savedView === 'grid') setPartsView('grid');
+});
+</script>
 {% endblock %}

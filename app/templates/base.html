@@ -38,18 +38,21 @@
             <a href="/" class="font-mono text-sm font-semibold tracking-tight uppercase shrink-0" style="color: var(--hdr-text);">
                 <span style="color: var(--hdr-active);">BX</span> <span style="opacity: 0.45;">//</span> LEDGER
             </a>
-            <nav class="flex items-center gap-4 sm:gap-6 text-sm h-full">
+            <nav class="flex items-center gap-3 sm:gap-5 text-sm h-full">
                 <a href="/"
-                   class="bx-nav-link h-full inline-flex items-center transition {% if path == '/' or path.startswith('/tournaments') %}is-active{% endif %}">
-                    Turnuvalar
+                   class="bx-nav-link h-full inline-flex items-center gap-1.5 transition {% if path == '/' or path.startswith('/tournaments') %}is-active{% endif %}">
+                    <svg class="w-3.5 h-3.5 shrink-0 hidden sm:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+                    <span>Turnuvalar</span>
                 </a>
                 <a href="/analytics"
-                   class="bx-nav-link h-full inline-flex items-center transition {% if path.startswith('/analytics') %}is-active{% endif %}">
-                    Analitik
+                   class="bx-nav-link h-full inline-flex items-center gap-1.5 transition {% if path.startswith('/analytics') %}is-active{% endif %}">
+                    <svg class="w-3.5 h-3.5 shrink-0 hidden sm:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+                    <span>Analitik</span>
                 </a>
                 <a href="/parts"
-                   class="bx-nav-link h-full inline-flex items-center transition {% if path.startswith('/parts') %}is-active{% endif %}">
-                    Envanter
+                   class="bx-nav-link h-full inline-flex items-center gap-1.5 transition {% if path.startswith('/parts') %}is-active{% endif %}">
+                    <svg class="w-3.5 h-3.5 shrink-0 hidden sm:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+                    <span>Envanter</span>
                 </a>
 
                 <!-- Renk Önizlemeli Tema Seçici -->
@@ -59,7 +62,7 @@
                         style="background: rgba(255,255,255,0.06); border-color: var(--hdr-border); color: var(--hdr-text);">
                         <span id="theme-active-dot" class="w-2.5 h-2.5 inline-block border border-black/30" style="background: var(--accent);"></span>
                         <span id="theme-active-label" class="hidden sm:inline">Tema</span>
-                        <span style="opacity: 0.6;">▾</span>
+                        <svg class="w-3 h-3 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
 
                     <div id="theme-menu-panel"
@@ -74,8 +77,9 @@
 
                 {% if request.state.auth_enabled %}
                 <form action="/logout" method="post" class="inline">
-                    <button type="submit" class="text-xs font-mono transition cursor-pointer" style="color: var(--hdr-muted);">
-                        Çıkış
+                    <button type="submit" title="Çıkış Yap" class="inline-flex items-center gap-1 text-xs font-mono transition cursor-pointer hover:opacity-100 opacity-80" style="color: var(--hdr-muted);">
+                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+                        <span class="hidden md:inline">Çıkış</span>
                     </button>
                 </form>
                 {% endif %}
@@ -86,6 +90,31 @@
     <main class="max-w-7xl mx-auto px-4 py-6">
         {% block content %}{% endblock %}
     </main>
+
+    <!-- Global HTMX Durum Toast -->
+    <div id="bx-toast"
+         class="fixed bottom-4 right-4 z-50 hidden items-center gap-2 px-3 py-1.5 bg-th-surface border border-th-border font-mono text-xs text-th-text shadow-lg pointer-events-none"
+         style="border-radius: var(--radius);">
+        <span id="bx-toast-dot" class="w-2 h-2 rounded-full bg-th-accent shrink-0"></span>
+        <span id="bx-toast-text">Kaydedildi</span>
+    </div>
+
+    <!-- Global Görsel Lightbox -->
+    <div id="bx-lightbox" onclick="if (event.target === this) closeBxLightbox()"
+         class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4 backdrop-blur-[2px]">
+        <div class="relative max-w-md w-full bg-th-surface border border-th-border p-4" style="border-radius: var(--radius);">
+            <div class="flex items-center justify-between gap-3 pb-2.5 mb-3 border-b border-th-border2">
+                <div id="bx-lightbox-title" class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text truncate"></div>
+                <button type="button" onclick="closeBxLightbox()" aria-label="Kapat"
+                    class="text-th-muted hover:text-th-text p-1 cursor-pointer">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+            </div>
+            <div class="flex items-center justify-center bg-th-surface2 border border-th-border2 p-4 min-h-[220px]">
+                <img id="bx-lightbox-img" src="" alt="" referrerpolicy="no-referrer" class="max-h-[320px] max-w-full object-contain" />
+            </div>
+        </div>
+    </div>
 
     <script>
         const BX_THEMES = [
@@ -150,6 +179,78 @@
         });
 
         document.addEventListener('DOMContentLoaded', renderThemeMenu);
+
+        // Global Görsel Lightbox
+        function openBxLightbox(src, title) {
+            const modal = document.getElementById('bx-lightbox');
+            const img = document.getElementById('bx-lightbox-img');
+            const titleEl = document.getElementById('bx-lightbox-title');
+            if (!modal || !img || !src) return;
+            img.src = src;
+            img.alt = title || '';
+            if (titleEl) titleEl.textContent = title || 'Parça Görseli';
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+        function closeBxLightbox() {
+            const modal = document.getElementById('bx-lightbox');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+        document.addEventListener('click', (e) => {
+            const target = e.target.closest('[data-lightbox-src]');
+            if (target) {
+                e.preventDefault();
+                e.stopPropagation();
+                openBxLightbox(target.dataset.lightboxSrc, target.dataset.lightboxTitle || '');
+            }
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeBxLightbox();
+        });
+
+        // Global HTMX Toast & Hata Geri Bildirimi
+        let bxToastTimer = null;
+        function showBxToast(text, kind) {
+            const el = document.getElementById('bx-toast');
+            const txt = document.getElementById('bx-toast-text');
+            const dot = document.getElementById('bx-toast-dot');
+            if (!el || !txt || !dot) return;
+            txt.textContent = text;
+            dot.className = 'w-2 h-2 rounded-full shrink-0 ' + (
+                kind === 'error' ? 'bg-th-neg' : kind === 'loading' ? 'bg-th-warn animate-pulse' : 'bg-th-pos'
+            );
+            el.classList.remove('hidden');
+            el.classList.add('flex');
+            clearTimeout(bxToastTimer);
+            if (kind !== 'loading') {
+                bxToastTimer = setTimeout(() => {
+                    el.classList.add('hidden');
+                    el.classList.remove('flex');
+                }, kind === 'error' ? 3600 : 1400);
+            }
+        }
+        document.body.addEventListener('htmx:beforeRequest', () => {
+            showBxToast('Kaydediliyor...', 'loading');
+        });
+        document.body.addEventListener('htmx:afterRequest', (evt) => {
+            if (evt.detail.successful) {
+                showBxToast('Kaydedildi', 'ok');
+                const elt = evt.detail.elt;
+                if (elt && elt.tagName === 'INPUT') {
+                    elt.classList.remove('bx-saved-flash');
+                    void elt.offsetWidth;
+                    elt.classList.add('bx-saved-flash');
+                }
+            }
+        });
+        document.body.addEventListener('htmx:responseError', () => {
+            showBxToast('Kayıt hatası — tekrar dene', 'error');
+        });
+        document.body.addEventListener('htmx:sendError', () => {
+            showBxToast('Bağlantı hatası', 'error');
+        });
     </script>
 </body>
 </html>

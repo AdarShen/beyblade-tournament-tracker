@@ -217,11 +217,27 @@ class BeybladeTrackerTests(unittest.TestCase):
             self.assertEqual(updated_combo.display_name, "Perseus Dark Bumper 9-60 Rush")
             self.assertEqual(score.taken, 4)
 
-        # Toggle round result matches template badge class
+        # Toggle round result matches template badge class & updates KPI OOB
         r_toggle = self.client.post(f"/tournaments/{t1_id}/rounds/{round_id}/toggle")
         self.assertEqual(r_toggle.status_code, 200)
         self.assertIn("opacity-80", r_toggle.text)
         self.assertIn("0G - 1M", r_toggle.text)
+        self.assertIn('id="kpi-win-rate"', r_toggle.text)
+
+        # Verify Home, Parts CX filter, and Analytics render enriched visuals cleanly
+        r_home = self.client.get("/")
+        self.assertEqual(r_home.status_code, 200)
+        self.assertIn("En İyi Kombo", r_home.text)
+
+        r_parts_cx = self.client.get("/parts", params={"category": "cx"})
+        self.assertEqual(r_parts_cx.status_code, 200)
+        self.assertIn("Perseus", r_parts_cx.text)
+        self.assertNotIn("Wizard Rod", r_parts_cx.text)
+
+        r_analytics = self.client.get("/analytics")
+        self.assertEqual(r_analytics.status_code, 200)
+        self.assertIn("tournamentTrendChart", r_analytics.text)
+        self.assertIn("Üstün Tur %", r_analytics.text)
 
     def test_auth_secure_cookie_and_rate_limiting(self) -> None:
         with patch.object(main_module, "APP_PASSWORD", "secret123"):

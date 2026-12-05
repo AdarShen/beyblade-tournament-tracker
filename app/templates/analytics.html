@@ -52,24 +52,56 @@
     </div>
 </div>
 
+<!-- Turnuva Zaman Trendi (2+ turnuva varsa) -->
+{% if tournament_trend|length >= 2 %}
+<section class="bg-th-surface border border-th-border rounded-[3px] mb-6">
+    <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex flex-wrap items-center justify-between gap-3">
+        <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Turnuva Performans Trendi</h2>
+        <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-xs font-mono">
+            <button type="button" id="trend-btn-diff" onclick="setTrendMetric('diff')"
+                class="px-2.5 py-1 bg-th-accent text-th-accent-fg font-semibold cursor-pointer">Net Diff</button>
+            <button type="button" id="trend-btn-wr" onclick="setTrendMetric('win_rate')"
+                class="px-2.5 py-1 border-l border-th-border bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer">Galibiyet %</button>
+        </div>
+    </div>
+    <div class="p-4" style="height: 210px;">
+        <canvas id="tournamentTrendChart"></canvas>
+    </div>
+</section>
+{% endif %}
+
 <!-- Parça Bazlı Performans -->
 <section class="bg-th-surface border border-th-border rounded-[3px] mb-6">
     <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex flex-wrap items-center justify-between gap-3">
         <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Parça Performansı</h2>
-        <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-xs font-mono">
-            {% set tabs = [('blade', 'Blade'), ('ratchet', 'Ratchet'), ('bit', 'Bit'), ('cx', 'CX'), ('all', 'Tümü')] %}
-            {% for key, label in tabs %}
-            <a href="/analytics?category={{ key }}{% if selected_tournament_id %}&tournament_id={{ selected_tournament_id }}{% endif %}"
-               class="px-2.5 py-1 {% if not loop.first %}border-l border-th-border{% endif %} {% if selected_category == key %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
-                {{ label }}
-            </a>
-            {% endfor %}
+        <div class="flex flex-wrap items-center gap-2">
+            {% if chart_labels %}
+            <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-[11px] font-mono">
+                <button type="button" id="metric-btn-diff" onclick="setPartsMetric('diff')"
+                    class="px-2 py-1 bg-th-accent text-th-accent-fg font-semibold cursor-pointer">Diff</button>
+                <button type="button" id="metric-btn-share" onclick="setPartsMetric('share')"
+                    class="px-2 py-1 border-l border-th-border bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer">Puan %</button>
+                <button type="button" id="metric-btn-sup" onclick="setPartsMetric('sup')"
+                    class="px-2 py-1 border-l border-th-border bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer">Üstün Tur %</button>
+            </div>
+            {% endif %}
+            <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-xs font-mono">
+                {% set tabs = [('blade', 'Blade'), ('ratchet', 'Ratchet'), ('bit', 'Bit'), ('cx', 'CX'), ('all', 'Tümü')] %}
+                {% for key, label in tabs %}
+                <a href="/analytics?category={{ key }}{% if selected_tournament_id %}&tournament_id={{ selected_tournament_id }}{% endif %}"
+                   class="px-2.5 py-1 {% if not loop.first %}border-l border-th-border{% endif %} {% if selected_category == key %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
+                    {{ label }}
+                </a>
+                {% endfor %}
+            </div>
         </div>
     </div>
 
     {% if part_stats %}
     <div class="p-4 border-b border-th-border2">
-        <canvas id="partsDiffChart" height="80"></canvas>
+        <div style="height: {{ [180, (chart_labels|length) * 32 + 40]|max }}px;">
+            <canvas id="partsDiffChart"></canvas>
+        </div>
     </div>
 
     <div class="overflow-x-auto">
@@ -84,18 +116,19 @@
                     <th class="px-3 py-2 font-medium text-right">Given</th>
                     <th class="px-3 py-2 font-medium text-right">Diff</th>
                     <th class="px-3 py-2 font-medium text-right">Diff/Tur</th>
-                    <th class="px-3 py-2 font-medium text-right">Puan %</th>
-                    <th class="px-4 py-2 font-medium text-right">Üstün Tur %</th>
+                    <th class="px-3 py-2 font-medium text-right min-w-[116px]">Puan %</th>
+                    <th class="px-4 py-2 font-medium text-right min-w-[116px]">Üstün Tur %</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-th-border2">
                 {% for p in part_stats %}
-                <tr class="hover:bg-th-hover">
+                <tr class="hover:bg-th-hover transition-colors">
                     <td class="px-4 py-1.5 font-semibold text-th-text">
                         <div class="flex items-center gap-2">
                             {% if p.image_url %}
                             <img src="{{ p.image_url }}" alt="{{ p.name }}" loading="lazy" referrerpolicy="no-referrer"
-                                 class="w-7 h-7 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 p-0.5" />
+                                 data-lightbox-src="{{ p.image_url }}" data-lightbox-title="{{ p.name }}"
+                                 class="bx-zoomable w-7 h-7 object-contain bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 p-0.5" />
                             {% endif %}
                             <span>{{ p.name }}</span>
                             {% if p.owned %}<span class="font-mono text-[10px] font-normal px-1 py-0.5 border border-th-border text-th-muted rounded-[2px]">ENV</span>{% endif %}
@@ -114,8 +147,22 @@
                     <td class="px-3 py-2 font-mono text-xs text-right {% if p.diff_per_round > 0 %}text-th-pos{% elif p.diff_per_round < 0 %}text-th-neg{% else %}text-th-dim{% endif %}">
                         {% if p.diff_per_round > 0 %}+{% endif %}{{ '%.2f'|format(p.diff_per_round) }}
                     </td>
-                    <td class="px-3 py-2 font-mono text-xs text-right text-th-text">%{{ p.point_share }}</td>
-                    <td class="px-4 py-2 font-mono text-xs text-right font-medium text-th-text">%{{ p.win_rate }}</td>
+                    <td class="px-3 py-2">
+                        <div class="flex items-center justify-end gap-2">
+                            <div class="w-12 h-1.5 bg-th-surface3 overflow-hidden hidden sm:block">
+                                <div class="h-full {% if p.point_share >= 50 %}bg-th-pos{% else %}bg-th-neg{% endif %}" style="width: {{ p.point_share }}%;"></div>
+                            </div>
+                            <span class="font-mono text-xs text-right text-th-text w-11">%{{ p.point_share }}</span>
+                        </div>
+                    </td>
+                    <td class="px-4 py-2">
+                        <div class="flex items-center justify-end gap-2">
+                            <div class="w-12 h-1.5 bg-th-surface3 overflow-hidden hidden sm:block">
+                                <div class="h-full {% if p.win_rate >= 50 %}bg-th-accent{% else %}bg-th-neg{% endif %}" style="width: {{ p.win_rate }}%;"></div>
+                            </div>
+                            <span class="font-mono text-xs text-right font-medium text-th-text w-11">%{{ p.win_rate }}</span>
+                        </div>
+                    </td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -144,13 +191,13 @@
                     <th class="px-3 py-2 font-medium text-right">Given</th>
                     <th class="px-3 py-2 font-medium text-right">Diff</th>
                     <th class="px-3 py-2 font-medium text-right">Diff/Tur</th>
-                    <th class="px-3 py-2 font-medium text-right">Puan %</th>
-                    <th class="px-4 py-2 font-medium text-right">Üstün Tur %</th>
+                    <th class="px-3 py-2 font-medium text-right min-w-[116px]">Puan %</th>
+                    <th class="px-4 py-2 font-medium text-right min-w-[116px]">Üstün Tur %</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-th-border2">
                 {% for c in combo_stats %}
-                <tr class="hover:bg-th-hover">
+                <tr class="hover:bg-th-hover transition-colors">
                     <td class="px-4 py-2 font-semibold text-th-text">{{ c.name }}</td>
                     <td class="px-3 py-2 font-mono text-xs text-right text-th-muted">
                         {% if c.weight is not none %}{{ '%.2f'|format(c.weight) }}g{% else %}—{% endif %}
@@ -165,8 +212,22 @@
                     <td class="px-3 py-2 font-mono text-xs text-right {% if c.diff_per_round > 0 %}text-th-pos{% elif c.diff_per_round < 0 %}text-th-neg{% else %}text-th-dim{% endif %}">
                         {% if c.diff_per_round > 0 %}+{% endif %}{{ '%.2f'|format(c.diff_per_round) }}
                     </td>
-                    <td class="px-3 py-2 font-mono text-xs text-right text-th-text">%{{ c.point_share }}</td>
-                    <td class="px-4 py-2 font-mono text-xs text-right font-medium text-th-text">%{{ c.win_rate }}</td>
+                    <td class="px-3 py-2">
+                        <div class="flex items-center justify-end gap-2">
+                            <div class="w-12 h-1.5 bg-th-surface3 overflow-hidden hidden sm:block">
+                                <div class="h-full {% if c.point_share >= 50 %}bg-th-pos{% else %}bg-th-neg{% endif %}" style="width: {{ c.point_share }}%;"></div>
+                            </div>
+                            <span class="font-mono text-xs text-right text-th-text w-11">%{{ c.point_share }}</span>
+                        </div>
+                    </td>
+                    <td class="px-4 py-2">
+                        <div class="flex items-center justify-end gap-2">
+                            <div class="w-12 h-1.5 bg-th-surface3 overflow-hidden hidden sm:block">
+                                <div class="h-full {% if c.win_rate >= 50 %}bg-th-accent{% else %}bg-th-neg{% endif %}" style="width: {{ c.win_rate }}%;"></div>
+                            </div>
+                            <span class="font-mono text-xs text-right font-medium text-th-text w-11">%{{ c.win_rate }}</span>
+                        </div>
+                    </td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -177,46 +238,175 @@
     {% endif %}
 </section>
 
-{% if chart_labels %}
+{% if chart_labels or tournament_trend|length >= 2 %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
 <script>
-const labels = {{ chart_labels | tojson }};
-const diffs = {{ chart_diffs | tojson }};
+const PART_LABELS = {{ chart_labels | tojson }};
+const PART_DIFFS = {{ chart_diffs | tojson }};
+const PART_SHARES = {{ chart_point_shares | tojson }};
+const PART_SUPS = {{ chart_superior_rates | tojson }};
+const TOURNAMENT_TREND = {{ tournament_trend | tojson }};
+
+let partsMetric = 'diff';
+let trendMetric = 'diff';
 let partsChart = null;
+let trendChart = null;
+
+function getThemeColors() {
+    const cs = getComputedStyle(document.documentElement);
+    return {
+        pos: cs.getPropertyValue('--pos').trim(),
+        neg: cs.getPropertyValue('--neg').trim(),
+        accent: cs.getPropertyValue('--accent').trim(),
+        txt: cs.getPropertyValue('--text').trim(),
+        muted: cs.getPropertyValue('--muted').trim(),
+        grid: cs.getPropertyValue('--border-2').trim(),
+        mono: cs.getPropertyValue('--font-mono').trim() || 'IBM Plex Mono',
+    };
+}
+
+function setPartsMetric(metric) {
+    partsMetric = metric;
+    const map = { diff: 'metric-btn-diff', share: 'metric-btn-share', sup: 'metric-btn-sup' };
+    for (const [k, id] of Object.entries(map)) {
+        const btn = document.getElementById(id);
+        if (!btn) continue;
+        const borderCls = k === 'diff' ? '' : 'border-l border-th-border ';
+        btn.className = borderCls + (k === metric
+            ? 'px-2 py-1 bg-th-accent text-th-accent-fg font-semibold cursor-pointer'
+            : 'px-2 py-1 bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer');
+    }
+    renderPartsChart();
+}
 
 function renderPartsChart() {
-    const cs = getComputedStyle(document.documentElement);
-    const pos = cs.getPropertyValue('--pos').trim();
-    const neg = cs.getPropertyValue('--neg').trim();
-    const txt = cs.getPropertyValue('--text').trim();
-    const muted = cs.getPropertyValue('--muted').trim();
-    const grid = cs.getPropertyValue('--border-2').trim();
-    const mono = cs.getPropertyValue('--font-mono').trim() || 'IBM Plex Mono';
+    const canvas = document.getElementById('partsDiffChart');
+    if (!canvas || !PART_LABELS.length) return;
+    const c = getThemeColors();
+
+    const data = partsMetric === 'diff' ? PART_DIFFS : partsMetric === 'share' ? PART_SHARES : PART_SUPS;
+    const label = partsMetric === 'diff' ? 'Net Puan (Diff)' : partsMetric === 'share' ? 'Puan Payı (%)' : 'Üstün Tur (%)';
+    const colors = data.map(v => {
+        if (partsMetric === 'diff') return v >= 0 ? c.pos : c.neg;
+        return v >= 50 ? c.accent : c.neg;
+    });
 
     if (partsChart) partsChart.destroy();
-    partsChart = new Chart(document.getElementById('partsDiffChart'), {
+    partsChart = new Chart(canvas, {
         type: 'bar',
         data: {
-            labels: labels,
+            labels: PART_LABELS,
             datasets: [{
-                label: 'Net Puan (Diff)',
-                data: diffs,
-                backgroundColor: diffs.map(v => v >= 0 ? pos : neg),
+                label: label,
+                data: data,
+                backgroundColor: colors,
                 borderRadius: 0,
-                maxBarThickness: 44
+                maxBarThickness: 22
+            }]
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: (ctx) => partsMetric === 'diff'
+                            ? `${label}: ${ctx.raw > 0 ? '+' : ''}${ctx.raw}`
+                            : `${label}: %${ctx.raw}`
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    suggestedMin: partsMetric === 'diff' ? undefined : 0,
+                    suggestedMax: partsMetric === 'diff' ? undefined : 100,
+                    ticks: {
+                        color: c.muted,
+                        font: { family: c.mono, size: 11 },
+                        callback: (v) => partsMetric === 'diff' ? v : `%${v}`
+                    },
+                    grid: { color: c.grid }
+                },
+                y: {
+                    ticks: { color: c.txt, font: { family: c.mono, size: 11 } },
+                    grid: { display: false }
+                }
+            }
+        }
+    });
+}
+
+function setTrendMetric(metric) {
+    trendMetric = metric;
+    const btnDiff = document.getElementById('trend-btn-diff');
+    const btnWr = document.getElementById('trend-btn-wr');
+    if (btnDiff && btnWr) {
+        btnDiff.className = metric === 'diff'
+            ? 'px-2.5 py-1 bg-th-accent text-th-accent-fg font-semibold cursor-pointer'
+            : 'px-2.5 py-1 bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer';
+        btnWr.className = 'border-l border-th-border ' + (metric === 'win_rate'
+            ? 'px-2.5 py-1 bg-th-accent text-th-accent-fg font-semibold cursor-pointer'
+            : 'px-2.5 py-1 bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer');
+    }
+    renderTrendChart();
+}
+
+function renderTrendChart() {
+    const canvas = document.getElementById('tournamentTrendChart');
+    if (!canvas || TOURNAMENT_TREND.length < 2) return;
+    const c = getThemeColors();
+    const isDiff = trendMetric === 'diff';
+    const values = TOURNAMENT_TREND.map(t => isDiff ? t.diff : t.win_rate);
+
+    if (trendChart) trendChart.destroy();
+    trendChart = new Chart(canvas, {
+        type: 'line',
+        data: {
+            labels: TOURNAMENT_TREND.map(t => `${t.date} · ${t.label}`),
+            datasets: [{
+                label: isDiff ? 'Net Diff' : 'Galibiyet %',
+                data: values,
+                borderColor: c.accent,
+                backgroundColor: c.accent,
+                borderWidth: 2,
+                pointRadius: 4,
+                pointHoverRadius: 6,
+                tension: 0.25,
+                fill: false
             }]
         },
         options: {
             responsive: true,
-            plugins: { legend: { display: false } },
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: (ctx) => {
+                            const item = TOURNAMENT_TREND[ctx.dataIndex];
+                            return isDiff
+                                ? `Net Diff: ${item.diff > 0 ? '+' : ''}${item.diff} (${item.wins}G-${item.losses}M)`
+                                : `Galibiyet: %${item.win_rate} (${item.wins}G-${item.losses}M)`;
+                        }
+                    }
+                }
+            },
             scales: {
                 x: {
-                    ticks: { color: txt, font: { family: mono, size: 11 } },
+                    ticks: { color: c.txt, font: { family: c.mono, size: 11 } },
                     grid: { display: false }
                 },
                 y: {
-                    ticks: { color: muted, stepSize: 1, font: { family: mono, size: 11 } },
-                    grid: { color: grid }
+                    suggestedMin: isDiff ? undefined : 0,
+                    suggestedMax: isDiff ? undefined : 100,
+                    ticks: {
+                        color: c.muted,
+                        font: { family: c.mono, size: 11 },
+                        callback: (v) => isDiff ? v : `%${v}`
+                    },
+                    grid: { color: c.grid }
                 }
             }
         }
@@ -224,7 +414,11 @@ function renderPartsChart() {
 }
 
 renderPartsChart();
-window.addEventListener('bx-theme-change', renderPartsChart);
+renderTrendChart();
+window.addEventListener('bx-theme-change', () => {
+    renderPartsChart();
+    renderTrendChart();
+});
 </script>
 {% endif %}
 {% endblock %}
