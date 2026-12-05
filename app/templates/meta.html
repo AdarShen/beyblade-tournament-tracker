@@ -82,6 +82,114 @@
 </section>
 {% else %}
 
+<!-- Akıllı Strateji Paneli: Otomatik 3on3 Önerici + Upgrade Önerisi -->
+{% if recommended_3on3 or upgrade_suggestions %}
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-5 items-stretch">
+    <!-- Sol: Otomatik 3on3 Deste Önerici -->
+    <section class="lg:col-span-7 bg-th-surface border border-th-border rounded-[3px] flex flex-col">
+        <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+                <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Önerilen 3on3 Deste</h2>
+                <span class="font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] bg-th-win text-white">ÇAKIŞMASIZ · %100 HAZIR</span>
+            </div>
+            <span class="font-mono text-[11px] text-th-muted">Envanterinden otomatik</span>
+        </div>
+
+        {% if recommended_3on3 %}
+        <div class="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-3">
+            <div class="space-y-2 tabular">
+                {% for rec in recommended_3on3 %}
+                {% set mc = rec.combo %}
+                <div class="flex items-center justify-between gap-2.5 p-2 bg-th-surface2 border border-th-border2 rounded-[2px]">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <span class="font-mono text-xs font-bold text-th-accent shrink-0">#{{ loop.index }}</span>
+                        {% if mc.image_url %}
+                        <img src="{{ mc.image_url }}" alt="{{ mc.display_name }}" loading="lazy" referrerpolicy="no-referrer"
+                             data-lightbox-src="{{ mc.image_url }}" data-lightbox-title="{{ mc.display_name }}"
+                             class="bx-zoomable w-8 h-8 object-contain bg-th-surface border border-th-border2 rounded-[2px] shrink-0 p-0.5" />
+                        {% endif %}
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-1.5">
+                                {% if mc.tier %}
+                                <span class="font-mono text-[10px] font-bold px-1 py-0 rounded-[2px] {% if mc.tier == 'X' %}bg-th-accent text-th-accent-fg{% elif mc.tier == 'S' %}bx-badge-gold{% else %}border border-th-border text-th-text{% endif %}">{{ mc.tier }}</span>
+                                {% endif %}
+                                <span class="font-semibold text-xs sm:text-sm text-th-text truncate">{{ mc.display_name }}</span>
+                            </div>
+                            <div class="font-mono text-[10px] text-th-muted mt-0.5 flex flex-wrap items-center gap-x-2">
+                                <span>{{ mc.wins }} 1.lik / {{ mc.games }} podyum (%{{ mc.conversion }})</span>
+                                {% if rec.est_weight is not none %}
+                                <span class="text-th-text">{% if not rec.weight_complete %}~{% endif %}{{ '%.1f'|format(rec.est_weight) }}g</span>
+                                {% endif %}
+                                {% if rec.personal %}
+                                <span class="font-semibold {% if rec.personal.diff > 0 %}text-th-pos{% elif rec.personal.diff < 0 %}text-th-neg{% else %}text-th-dim{% endif %}">
+                                    Sen: {% if rec.personal.diff > 0 %}+{% endif %}{{ rec.personal.diff }}
+                                </span>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+
+            <form action="/meta/create-recommended-deck" method="post" class="flex flex-col sm:flex-row gap-2 pt-2 border-t border-th-border2">
+                {% for rec in recommended_3on3 %}
+                <input type="hidden" name="meta_ids" value="{{ rec.combo.id }}" />
+                {% endfor %}
+                <input type="text" name="tournament_name" placeholder="Yeni turnuva adı (opsiyonel)..."
+                    class="flex-1 rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-xs text-th-text focus:border-th-accent focus:outline-none" />
+                <button type="submit"
+                    class="px-3.5 py-1.5 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold text-xs transition cursor-pointer shrink-0">
+                    Bu 3on3 ile Turnuva Başlat
+                </button>
+            </form>
+        </div>
+        {% else %}
+        <div class="p-4 text-xs text-th-muted">
+            Envanterinde `%100 Hazır` meta kombo bulunduğunda burada otomatik çakışmasız 3on3 deste önerisi oluşur.
+        </div>
+        {% endif %}
+    </section>
+
+    <!-- Sağ: En Değerli Eksik Parça (Upgrade Önerisi) -->
+    <section class="lg:col-span-5 bg-th-surface border border-th-border rounded-[3px] flex flex-col">
+        <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex items-center justify-between gap-2">
+            <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Hangi Parçayı Almalıyım?</h2>
+            <span class="font-mono text-[10px] text-th-muted">En çok meta açanlar</span>
+        </div>
+
+        {% if upgrade_suggestions %}
+        <div class="divide-y divide-th-border2 flex-1 tabular">
+            {% for sug in upgrade_suggestions %}
+            <a href="/meta?readiness=one_away&q={{ sug.label | urlencode }}"
+               class="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-th-hover transition">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="font-semibold text-xs sm:text-sm text-th-text truncate">{{ sug.label }}</span>
+                        <span class="font-mono text-[10px] px-1 py-0 bg-th-surface2 border border-th-border2 text-th-muted rounded-[2px] shrink-0">{{ sug.role_label }}</span>
+                    </div>
+                    <div class="text-[11px] text-th-muted truncate mt-0.5" title="{{ sug.samples | join(', ') }}">
+                        {{ sug.samples | join(' · ') }}
+                    </div>
+                </div>
+                <div class="text-right shrink-0 font-mono">
+                    <div class="text-xs font-semibold text-th-accent">+{{ sug.total_unlocks }} kombo</div>
+                    {% if sug.top_tier_unlocks > 0 %}
+                    <div class="text-[10px] text-th-warn">{{ sug.top_tier_unlocks }} X/S-Tier</div>
+                    {% endif %}
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="p-4 text-xs text-th-muted">
+            Şu an `1 Parça Eksik` durumunda meta kombo yok.
+        </div>
+        {% endif %}
+    </section>
+</div>
+{% endif %}
+
 <!-- Filtre & Hedef Turnuva Bölümü -->
 <section class="bg-th-surface border border-th-border rounded-[3px] mb-5">
     <div class="p-3.5 sm:p-4 border-b border-th-border2 bg-th-surface2 space-y-3">
@@ -163,9 +271,14 @@
                             {% endif %}
                             <span class="font-semibold text-sm text-th-text truncate">{{ mc.display_name }}</span>
                         </div>
-                        <div class="font-mono text-[11px] text-th-muted mt-0.5">
-                            {{ mc.wins }} 1.lik · {{ mc.games }} podyum · %{{ mc.conversion }}
-                            {% if item.est_weight is not none %} · {% if not item.weight_complete %}~{% endif %}{{ '%.1f'|format(item.est_weight) }}g{% endif %}
+                        <div class="font-mono text-[11px] text-th-muted mt-0.5 flex flex-wrap items-center gap-x-1.5">
+                            <span>{{ mc.wins }} 1.lik · {{ mc.games }} podyum · %{{ mc.conversion }}</span>
+                            {% if item.est_weight is not none %}<span>· {% if not item.weight_complete %}~{% endif %}{{ '%.1f'|format(item.est_weight) }}g</span>{% endif %}
+                            {% if item.personal %}
+                            <span class="font-semibold {% if item.personal.diff > 0 %}text-th-pos{% elif item.personal.diff < 0 %}text-th-neg{% else %}text-th-dim{% endif %}">
+                                · Sen: {% if item.personal.diff > 0 %}+{% endif %}{{ item.personal.diff }} ({{ item.personal.active_rounds }}t)
+                            </span>
+                            {% endif %}
                         </div>
                     </div>
                 </div>
@@ -205,6 +318,7 @@
                     <th class="px-3 py-2 font-medium text-center w-14">Tier</th>
                     <th class="px-4 py-2 font-medium">Kombo & Parçalar</th>
                     <th class="px-3 py-2 font-medium">Envanter</th>
+                    <th class="px-3 py-2 font-medium text-right">Senin Skorun</th>
                     <th class="px-3 py-2 font-medium text-right">Ağırlık</th>
                     <th class="px-3 py-2 font-medium text-right">Podyum</th>
                     <th class="px-3 py-2 font-medium text-right">1.lik</th>
@@ -254,6 +368,17 @@
                         <span class="text-th-warn text-[11px]" title="Eksik: {{ item.missing[0] }}">1 Eksik: <strong>{{ item.missing[0] }}</strong></span>
                         {% else %}
                         <span class="text-th-dim text-[11px]">{{ item.missing_count }} eksik</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-3 py-2 font-mono text-xs text-right whitespace-nowrap">
+                        {% if item.personal %}
+                        <span class="font-semibold {% if item.personal.diff > 0 %}text-th-pos{% elif item.personal.diff < 0 %}text-th-neg{% else %}text-th-dim{% endif %}"
+                              title="{{ item.personal.tournaments_count }} turnuva · {{ item.personal.taken }}/{{ item.personal.given }}">
+                            {% if item.personal.diff > 0 %}+{% endif %}{{ item.personal.diff }}
+                        </span>
+                        <span class="text-[10px] text-th-muted">({{ item.personal.active_rounds }}t)</span>
+                        {% else %}
+                        <span class="text-th-dim">—</span>
                         {% endif %}
                     </td>
                     <td class="px-3 py-2 font-mono text-xs text-right text-th-muted whitespace-nowrap">

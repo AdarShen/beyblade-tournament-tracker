@@ -598,16 +598,18 @@ class BeybladeTrackerTests(unittest.TestCase):
             )
             db.commit()
 
-        # Check /meta readiness filters
+        # Check /meta readiness filters (check filtered table body specifically since Strategy Card lists upgrade samples above)
         r_ready = self.client.get("/meta", params={"readiness": "ready"})
         self.assertEqual(r_ready.status_code, 200)
-        self.assertIn("Wizard Rod 9-60B", r_ready.text)
-        self.assertNotIn("Wizard Rod 9-60H", r_ready.text)
+        tbody_ready = r_ready.text.split("<tbody", 1)[1]
+        self.assertIn("Wizard Rod 9-60B", tbody_ready)
+        self.assertNotIn("Wizard Rod 9-60H", tbody_ready)
 
         r_one = self.client.get("/meta", params={"readiness": "one_away"})
         self.assertEqual(r_one.status_code, 200)
-        self.assertIn("Wizard Rod 9-60H", r_one.text)
-        self.assertIn("Hexa", r_one.text)
+        tbody_one = r_one.text.split("<tbody", 1)[1]
+        self.assertIn("Wizard Rod 9-60H", tbody_one)
+        self.assertNotIn("Wizard Rod 9-60B", tbody_one)
 
         self.assertEqual(self.client.get("/meta/sync/status").status_code, 200)
 
@@ -635,6 +637,99 @@ class BeybladeTrackerTests(unittest.TestCase):
             self.assertEqual(added_combo.display_name, "Wizard Rod 9-60 Hexa")
             hexa_part = db.query(Part).filter_by(name="Hexa").one()
             self.assertEqual(hexa_part.source, "meta")
+
+        # Test Strategy Pack: Personal Score vs Global Meta, Upgrade Suggestions & Recommended 3on3 Launch
+        with self.SessionTesting() as db:
+            # Add extra owned parts so we can form 2 disjoint ready combos + 2 one_away combos missing Low Rush
+            db.add(
+                MetaCombo(
+                    external_id="phoenix-wing-3-60-rush",
+                    display_name="Phoenix Wing 3-60R",
+                    line_type="BX_UX",
+                    blade_name="Phoenix Wing",
+                    ratchet_name="3-60",
+                    bit_name="Rush",
+                    games=60,
+                    wins=25,
+                    conversion=41.7,
+                    tier="X",
+                    rank=2,
+                )
+            )
+            db.add(
+                MetaCombo(
+                    external_id="phoenix-wing-3-60-low-rush",
+                    display_name="Phoenix Wing 3-60LR",
+                    line_type="BX_UX",
+                    blade_name="Phoenix Wing",
+                    ratchet_name="3-60",
+                    bit_name="Low Rush",
+                    games=70,
+                    wins=30,
+                    conversion=42.9,
+                    tier="X",
+                    rank=3,
+                )
+            )
+            db.add(
+                MetaCombo(
+                    external_id="wizard-rod-9-60-low-rush",
+                    display_name="Wizard Rod 9-60LR",
+                    line_type="BX_UX",
+                    blade_name="Wizard Rod",
+                    ratchet_name="9-60",
+                    bit_name="Low Rush",
+                    games=55,
+                    wins=22,
+                    conversion=40.0,
+                    tier="S",
+                    rank=4,
+                )
+            )
+            db.commit()
+
+        # Play Wizard Rod 9-60 Ball in a tournament and score +5 so personal badge shows on /meta
+        self.client.post(
+            f"/tournaments/{tid}/combos",
+            data={"line_type": "BX_UX", "blade_name": "Wizard Rod", "ratchet_name": "9-60", "bit_name": "Ball"},
+        )
+        self.client.post(
+            f"/tournaments/{tid}/rounds",
+            data={"label": "Swiss 1", "result": "win"},
+        )
+        with self.SessionTesting() as db:
+            wr_combo = db.query(DeckCombo).filter_by(tournament_id=tid, display_name="Wizard Rod 9-60 Ball").one()
+            rnd = db.query(Round).filter_by(tournament_id=tid).one()
+            wr_cid, r_id = wr_combo.id, rnd.id
+        self.client.post(
+            f"/tournaments/{tid}/scores",
+            data={"round_id": str(r_id), "combo_id": str(wr_cid), "field": "taken", "value": "5"},
+        )
+
+        meta_html = self.client.get("/meta").text
+        self.assertIn("Önerilen 3on3 Deste", meta_html)
+        self.assertIn("Hangi Parçayı Almalıyım?", meta_html)
+        self.assertIn("Low Rush", meta_html)
+        self.assertIn("+2 kombo", meta_html)
+        self.assertIn("2 X/S-Tier", meta_html)
+        self.assertIn("+5", meta_html)
+
+        # Launch a new 3on3 tournament directly from recommended combos
+        with self.SessionTesting() as db:
+            mc1 = db.query(MetaCombo).filter_by(external_id="wizard-rod-9-60-ball").one().id
+            mc2 = db.query(MetaCombo).filter_by(external_id="phoenix-wing-3-60-rush").one().id
+        r_launch = self.client.post(
+            "/meta/create-recommended-deck",
+            data={"meta_ids": [str(mc1), str(mc2)], "tournament_name": "Auto Meta 3on3"},
+            follow_redirects=False,
+        )
+        self.assertEqual(r_launch.status_code, 303)
+        new_tid = int(r_launch.headers["location"].rsplit("/", 1)[-1])
+        with self.SessionTesting() as db:
+            new_t = db.get(Tournament, new_tid)
+            self.assertEqual(new_t.name, "Auto Meta 3on3")
+            new_combos = db.query(DeckCombo).filter_by(tournament_id=new_tid).all()
+            self.assertEqual(len(new_combos), 2)
 
 
 if __name__ == "__main__":

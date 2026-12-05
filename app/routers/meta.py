@@ -1,4 +1,5 @@
 import html
+from datetime import date
 import re
 import threading
 import time
@@ -8,12 +9,12 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 import app.core as core
 from app.database import SessionLocal, get_db
 from app.meta_sync import sync_meta_from_beywatch
-from app.models import DeckCombo, DeckComboPart, MetaCombo, MetaSyncInfo, Part, Tournament
+from app.models import DeckCombo, DeckComboPart, MetaCombo, MetaSyncInfo, Part, RoundScore, Tournament
 
 router = APIRouter()
 
@@ -169,6 +170,197 @@ def _render_meta_sync_banner() -> str:
     return '<div id="meta-sync-status"></div>'
 
 
+TIER_WEIGHTS = {"X": 500.0, "S": 350.0, "A": 200.0, "B": 100.0, "C": 50.0}
+TIER_IMPACT = {"X": 5, "S": 3, "A": 2, "B": 1, "C": 1}
+ROLE_SHORT_LABELS = {
+    "blade": "Blade",
+    "main_blade": "Main Blade",
+    "lock_chip": "Lock Chip",
+    "over_blade": "Over Blade",
+    "assist_blade": "Assist Blade",
+    "ratchet": "Ratchet",
+    "bit": "Bit",
+}
+
+
+def _combo_quality_score(item: dict) -> float:
+    mc: MetaCombo = item["combo"]
+    tier_pts = TIER_WEIGHTS.get((mc.tier or "").upper(), 25.0)
+    return tier_pts + (mc.conversion * 4.0) + min(mc.wins, 300) * 0.5 - min(mc.rank, 500) * 0.4
+
+
+def _recommend_best_3on3(evaluated: list[dict]) -> list[dict]:
+    """Elindeki %100 Hazir meta kombolardan parca cakismasi olmayan en guclu 3on3 desteyi secer."""
+    ready_pool = [e for e in evaluated if e["readiness"] == "ready" and e["part_ids"]]
+    if not ready_pool:
+        return []
+
+    ready_pool.sort(key=_combo_quality_score, reverse=True)
+    candidates = ready_pool[:40]
+    scores = [_combo_quality_score(c) for c in candidates]
+    n = len(candidates)
+
+    best_trio: tuple[int, ...] = ()
+    best_score = -1.0
+
+    # Once 3'lu cakismayan en iyi komboyu ara
+    for i in range(n):
+        p_i = candidates[i]["part_ids"]
+        for j in range(i + 1, n):
+            p_j = candidates[j]["part_ids"]
+            if p_i & p_j:
+                continue
+            p_ij = p_i | p_j
+            for k in range(j + 1, n):
+                if p_ij & candidates[k]["part_ids"]:
+                    continue
+                total_sc = scores[i] + scores[j] + scores[k]
+                if total_sc > best_score:
+                    best_score = total_sc
+                    best_trio = (i, j, k)
+                break  # candidates skora gore sirali oldugundan ilk gecerli k bu (i, j) icin en iyidir
+
+    if best_trio:
+        return [candidates[idx] for idx in best_trio]
+
+    # 3'lu cikmiyorsa 2'li cakismayan en iyi cifti don
+    for i in range(n):
+        for j in range(i + 1, n):
+            if candidates[i]["part_ids"] & candidates[j]["part_ids"]:
+                continue
+            total_sc = scores[i] + scores[j]
+            if total_sc > best_score:
+                best_score = total_sc
+                best_trio = (i, j)
+            break
+
+    if best_trio:
+        return [candidates[idx] for idx in best_trio]
+
+    return [candidates[0]]
+
+
+def _compute_upgrade_suggestions(evaluated: list[dict]) -> list[dict]:
+    """1 parca eksik olan meta kombolari gruplayip en yuksek getirili eksik parcalari siralar."""
+    buckets: dict[tuple[str, str], dict] = {}
+    for e in evaluated:
+        if e["readiness"] != "one_away":
+            continue
+        missing_part = next((p for p in e["parts"] if not p["owned"]), None)
+        if not missing_part:
+            continue
+        mc: MetaCombo = e["combo"]
+        tier_up = (mc.tier or "").upper()
+        key = (missing_part["role"], _norm(missing_part["label"]))
+        entry = buckets.setdefault(
+            key,
+            {
+                "label": missing_part["label"],
+                "role": missing_part["role"],
+                "role_label": ROLE_SHORT_LABELS.get(missing_part["role"], missing_part["role"]),
+                "total_unlocks": 0,
+                "top_tier_unlocks": 0,
+                "impact_score": 0,
+                "samples": [],
+            },
+        )
+        entry["total_unlocks"] += 1
+        if tier_up in {"X", "S"}:
+            entry["top_tier_unlocks"] += 1
+        entry["impact_score"] += TIER_IMPACT.get(tier_up, 1)
+        if len(entry["samples"]) < 3:
+            entry["samples"].append(mc.display_name)
+
+    ranked = sorted(
+        buckets.values(),
+        key=lambda x: (x["top_tier_unlocks"], x["impact_score"], x["total_unlocks"]),
+        reverse=True,
+    )
+    return ranked[:6]
+
+
+def _build_personal_stats_by_part_sig(db: Session) -> dict[frozenset[int], dict]:
+    """Kullanicinin kendi turnuva kombo performansini parca-ID imzasina gore toplar."""
+    combos = (
+        db.execute(
+            select(DeckCombo).options(
+                selectinload(DeckCombo.parts),
+                selectinload(DeckCombo.scores),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    acc: dict[frozenset[int], dict] = {}
+    for c in combos:
+        sig = frozenset(dp.part_id for dp in c.parts)
+        if not sig:
+            continue
+        tk = sum(s.taken for s in c.scores)
+        gv = sum(s.given for s in c.scores)
+        active = sum(1 for s in c.scores if s.taken > 0 or s.given > 0)
+        if active == 0 and tk == 0 and gv == 0:
+            continue
+        entry = acc.setdefault(
+            sig,
+            {"taken": 0, "given": 0, "active_rounds": 0, "tournaments": set()},
+        )
+        entry["taken"] += tk
+        entry["given"] += gv
+        entry["active_rounds"] += active
+        entry["tournaments"].add(c.tournament_id)
+
+    result: dict[frozenset[int], dict] = {}
+    for sig, e in acc.items():
+        result[sig] = {
+            "taken": e["taken"],
+            "given": e["given"],
+            "diff": e["taken"] - e["given"],
+            "active_rounds": e["active_rounds"],
+            "tournaments_count": len(e["tournaments"]),
+        }
+    return result
+
+
+def _insert_meta_combo_into_tournament(
+    db: Session,
+    mc: MetaCombo,
+    tournament_id: int,
+    matcher: PartMatcher,
+    slot_order: int,
+) -> DeckCombo:
+    comps = _extract_meta_components(mc)
+    resolved: list[tuple[str, Part]] = []
+    for role, label, cats, candidates in comps:
+        part = matcher.find(cats, candidates)
+        if part is None:
+            default_cat = cats[0]
+            part = Part(
+                name=label,
+                category=default_cat,
+                line="CX" if default_cat in core.CX_CATEGORIES else "UNKNOWN",
+                owned=False,
+                source="meta",
+                image_url=mc.image_url if role in {"blade", "main_blade"} else None,
+            )
+            db.add(part)
+            db.flush()
+        resolved.append((role, part))
+
+    display_name = " ".join(p.name for _, p in resolved) if resolved else mc.display_name
+    combo = DeckCombo(
+        tournament_id=tournament_id,
+        slot_order=slot_order,
+        line_type=mc.line_type,
+        display_name=display_name,
+    )
+    db.add(combo)
+    db.flush()
+    for role, part in resolved:
+        db.add(DeckComboPart(deck_combo_id=combo.id, part_id=part.id, role=role))
+    return combo
+
+
 @router.get("/meta", response_class=HTMLResponse)
 def meta_page(
     request: Request,
@@ -188,6 +380,7 @@ def meta_page(
         .scalars()
         .all()
     )
+    personal_by_sig = _build_personal_stats_by_part_sig(db)
 
     matcher = PartMatcher(all_parts)
     evaluated: list[dict] = []
@@ -199,10 +392,16 @@ def meta_page(
         parts_detail = []
         missing_labels = []
         weights = []
+        matched_ids: list[int] = []
+        all_matched = True
 
         for role, label, cats, candidates in comps:
             matched = matcher.find(cats, candidates)
             is_owned = bool(matched and matched.owned)
+            if matched:
+                matched_ids.append(matched.id)
+            else:
+                all_matched = False
             if not is_owned:
                 missing_labels.append(label)
             if matched and matched.weight_g is not None:
@@ -227,6 +426,9 @@ def meta_page(
         else:
             status_key = "missing"
 
+        part_sig = frozenset(matched_ids) if (all_matched and matched_ids) else frozenset()
+        personal = personal_by_sig.get(part_sig) if part_sig else None
+
         est_weight = round(sum(weights), 2) if weights else None
         weight_complete = len(parts_detail) > 0 and len(weights) == len(parts_detail)
 
@@ -234,13 +436,18 @@ def meta_page(
             {
                 "combo": mc,
                 "parts": parts_detail,
+                "part_ids": part_sig,
                 "missing": missing_labels,
                 "missing_count": missing_cnt,
                 "readiness": status_key,
                 "est_weight": est_weight,
                 "weight_complete": weight_complete,
+                "personal": personal,
             }
         )
+
+    recommended_3on3 = _recommend_best_3on3(evaluated)
+    upgrade_suggestions = _compute_upgrade_suggestions(evaluated)
 
     # Filtreleme
     filtered = evaluated
@@ -294,6 +501,8 @@ def meta_page(
             "total_meta": len(meta_combos),
             "ready_count": ready_count,
             "one_away_count": one_away_count,
+            "recommended_3on3": recommended_3on3,
+            "upgrade_suggestions": upgrade_suggestions,
             "sync_info": sync_info,
             "sync_running": sync_running,
             "tournaments": tournaments,
@@ -329,6 +538,42 @@ def meta_sync_status():
     return HTMLResponse(_render_meta_sync_banner())
 
 
+@router.post("/meta/create-recommended-deck")
+def create_tournament_from_recommended_deck(
+    meta_ids: list[int] = Form(...),
+    tournament_name: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    clean_ids = list(dict.fromkeys(meta_ids))[:3]
+    if not clean_ids:
+        return RedirectResponse(url="/meta", status_code=303)
+
+    meta_combos = (
+        db.execute(select(MetaCombo).where(MetaCombo.id.in_(clean_ids))).scalars().all()
+    )
+    by_id = {mc.id: mc for mc in meta_combos}
+    ordered = [by_id[mid] for mid in clean_ids if mid in by_id]
+    if not ordered:
+        return RedirectResponse(url="/meta", status_code=303)
+
+    t_name = tournament_name.strip() or f"Meta 3on3 ({date.today().strftime('%d.%m.%Y')})"
+    t = Tournament(
+        name=t_name,
+        event_date=date.today(),
+        format_type="3on3",
+    )
+    db.add(t)
+    db.flush()
+
+    all_parts = db.execute(select(Part)).scalars().all()
+    matcher = PartMatcher(all_parts)
+    for slot, mc in enumerate(ordered, start=1):
+        _insert_meta_combo_into_tournament(db, mc, t.id, matcher, slot)
+
+    db.commit()
+    return RedirectResponse(url=f"/tournaments/{t.id}", status_code=303)
+
+
 @router.post("/meta/{meta_id}/add-to-tournament")
 def add_meta_combo_to_tournament(
     meta_id: int,
@@ -344,27 +589,6 @@ def add_meta_combo_to_tournament(
 
     all_parts = db.execute(select(Part)).scalars().all()
     matcher = PartMatcher(all_parts)
-    comps = _extract_meta_components(mc)
-
-    resolved: list[tuple[str, Part]] = []
-    for role, label, cats, candidates in comps:
-        part = matcher.find(cats, candidates)
-        if part is None:
-            # Parca henuz katalogda yoksa temizce ekle ki 1-tik aktarma hic kirilmasin
-            default_cat = cats[0]
-            part = Part(
-                name=label,
-                category=default_cat,
-                line="CX" if default_cat in core.CX_CATEGORIES else "UNKNOWN",
-                owned=False,
-                source="meta",
-                image_url=mc.image_url if role in {"blade", "main_blade"} else None,
-            )
-            db.add(part)
-            db.flush()
-        resolved.append((role, part))
-
-    display_name = " ".join(p.name for _, p in resolved) if resolved else mc.display_name
     next_slot = (
         db.execute(
             select(func.coalesce(func.max(DeckCombo.slot_order), 0)).where(
@@ -373,18 +597,6 @@ def add_meta_combo_to_tournament(
         ).scalar_one()
         + 1
     )
-
-    combo = DeckCombo(
-        tournament_id=tournament_id,
-        slot_order=next_slot,
-        line_type=mc.line_type,
-        display_name=display_name,
-    )
-    db.add(combo)
-    db.flush()
-
-    for role, part in resolved:
-        db.add(DeckComboPart(deck_combo_id=combo.id, part_id=part.id, role=role))
-
+    _insert_meta_combo_into_tournament(db, mc, tournament_id, matcher, next_slot)
     db.commit()
     return RedirectResponse(url=f"/tournaments/{tournament_id}", status_code=303)
