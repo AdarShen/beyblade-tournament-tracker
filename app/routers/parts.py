@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 import app.core as core
 from app.database import SessionLocal, get_db
-from app.models import Part
+from app.models import DeckComboPart, Part
 from app.wiki_sync import sync_parts_from_wiki
 
 router = APIRouter()
@@ -134,6 +134,8 @@ def parts_catalog(
     with _sync_lock:
         sync_running = _sync_state["status"] == "running"
 
+    used_part_ids = set(db.execute(select(DeckComboPart.part_id)).scalars().all())
+
     return core.templates.TemplateResponse(
         request=request,
         name="parts.html",
@@ -146,6 +148,7 @@ def parts_catalog(
             "total_all": total_all,
             "cat_counts": cat_counts,
             "category_labels": core.CATEGORY_LABELS,
+            "used_part_ids": used_part_ids,
             "sync_running": sync_running,
             "msg": msg,
         },
@@ -222,8 +225,85 @@ def wiki_sync_status():
     return HTMLResponse(_render_sync_status_banner())
 
 
+@router.post("/parts/{part_id}/edit")
+def edit_part(
+    part_id: int,
+    name: str = Form(...),
+    category: str = Form(...),
+    line: str = Form("UNKNOWN"),
+    weight_g: str = Form(""),
+    image_url: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    part = db.get(Part, part_id)
+    if not part:
+        raise HTTPException(status_code=404, detail="Parça bulunamadı.")
+
+    cleaned = name.strip()
+    if not cleaned or category not in core.CATEGORY_LABELS:
+        msg = "Geçersiz parça adı veya kategori."
+        return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
+
+    cleaned_image_url = image_url.strip() or None
+    if cleaned_image_url and not core.is_safe_http_url(cleaned_image_url):
+        msg = "Görsel URL yalnızca http:// veya https:// ile başlayabilir."
+        return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
+
+    duplicate = db.execute(
+        select(Part)
+        .where(
+            func.lower(Part.name) == cleaned.lower(),
+            Part.category == category,
+            Part.id != part_id,
+        )
+        .limit(1)
+    ).scalar_one_or_none()
+    if duplicate is not None:
+        msg = f"'{cleaned}' bu kategoride zaten kayıtlı."
+        return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
+
+    weight_val = None
+    if weight_g.strip():
+        try:
+            weight_val = max(0.0, round(float(weight_g.strip().replace(",", ".")), 2))
+        except ValueError:
+            msg = "Geçersiz ağırlık değeri."
+            return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
+
+    part.name = cleaned
+    part.category = category
+    part.line = line if line in {"BX", "UX", "CX", "UNKNOWN"} else "UNKNOWN"
+    part.weight_g = weight_val
+    part.image_url = cleaned_image_url
+    db.commit()
+    return RedirectResponse(url=f"/parts?{urlencode({'msg': f'{cleaned} güncellendi.'})}", status_code=303)
+
+
+@router.post("/parts/{part_id}/delete")
+def delete_part(part_id: int, db: Session = Depends(get_db)):
+    part = db.get(Part, part_id)
+    if not part:
+        raise HTTPException(status_code=404, detail="Parça bulunamadı.")
+
+    in_use = db.execute(
+        select(DeckComboPart.id).where(DeckComboPart.part_id == part_id).limit(1)
+    ).scalar_one_or_none()
+    if in_use is not None:
+        msg = f"'{part.name}' turnuva kombolarında kullanıldığı için silinemez."
+        return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
+
+    deleted_name = part.name
+    db.delete(part)
+    db.commit()
+    return RedirectResponse(url=f"/parts?{urlencode({'msg': f'{deleted_name} silindi.'})}", status_code=303)
+
+
 @router.post("/parts/{part_id}/toggle-owned", response_class=HTMLResponse)
-def toggle_part_owned(part_id: int, db: Session = Depends(get_db)):
+def toggle_part_owned(
+    part_id: int,
+    compact: str = Form(""),
+    db: Session = Depends(get_db),
+):
     part = db.get(Part, part_id)
     if not part:
         raise HTTPException(status_code=404, detail="Parça bulunamadı.")
@@ -240,12 +320,18 @@ def toggle_part_owned(part_id: int, db: Session = Depends(get_db)):
         btn_cls = "bg-th-surface hover:bg-th-surface3 text-th-muted border-th-border"
         btn_txt = "Yok"
 
+    is_compact = compact == "1"
+    size_cls = "px-2 py-0.5 text-[11px]" if is_compact else "px-2.5 py-1 text-xs min-w-[68px]"
+    hx_vals_attr = 'hx-vals=\'{"compact": "1"}\'' if is_compact else ""
+
     return HTMLResponse(
         f"""
         <button
             hx-post="/parts/{part.id}/toggle-owned"
+            {hx_vals_attr}
             hx-swap="outerHTML"
-            class="px-2.5 py-1 rounded-[2px] border text-xs font-medium transition cursor-pointer min-w-[68px] {btn_cls}">
+            data-owned-state="{'1' if part.owned else '0'}"
+            class="{size_cls} rounded-[2px] border font-medium transition cursor-pointer {btn_cls}">
             {btn_txt}
         </button>
         <span id="owned-total-badge" hx-swap-oob="true">{total_owned}</span>

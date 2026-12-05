@@ -163,10 +163,18 @@
             panel.classList.toggle('hidden');
         }
 
+        function syncThemeColorMeta() {
+            const meta = document.getElementById('bx-theme-color-meta');
+            if (!meta) return;
+            const hdrBg = getComputedStyle(document.documentElement).getPropertyValue('--hdr-bg').trim();
+            if (hdrBg) meta.setAttribute('content', hdrBg);
+        }
+
         function setTheme(themeId) {
             document.documentElement.setAttribute('data-theme', themeId);
             localStorage.setItem('bx_theme', themeId);
             renderThemeMenu();
+            syncThemeColorMeta();
             window.dispatchEvent(new CustomEvent('bx-theme-change', { detail: themeId }));
         }
 

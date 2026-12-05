@@ -13,9 +13,14 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.core as core_module
+import app.database as db_module
 import app.main as main_module
 from app.database import Base, get_db
 from app.models import DeckCombo, Part, Round, RoundScore, Tournament
+
+
+def tearDownModule() -> None:
+    db_module.engine.dispose()
 
 
 class BeybladeTrackerTests(unittest.TestCase):
@@ -57,6 +62,7 @@ class BeybladeTrackerTests(unittest.TestCase):
             db.commit()
 
     def tearDown(self) -> None:
+        self.client.close()
         main_module.app.dependency_overrides.clear()
         core_module._login_failures.clear()
         core_module.APP_PASSWORD = ""
@@ -157,6 +163,39 @@ class BeybladeTrackerTests(unittest.TestCase):
         resp_search = self.client.get("/parts", params={"q": "A&B"})
         self.assertIn("q=A%26B", resp_search.text)
 
+        # Edit custom part + compact owned toggle + delete unused part
+        with self.SessionTesting() as db:
+            custom_id = db.query(Part).filter_by(name="Custom Blade").one().id
+
+        r_compact = self.client.post(f"/parts/{custom_id}/toggle-owned", data={"compact": "1"})
+        self.assertEqual(r_compact.status_code, 200)
+        self.assertIn("px-2 py-0.5 text-[11px]", r_compact.text)
+
+        r_edit_bad = self.client.post(
+            f"/parts/{custom_id}/edit",
+            data={"name": "Custom Blade", "category": "blade", "image_url": "javascript:alert(1)"},
+            follow_redirects=True,
+        )
+        self.assertIn("http://", r_edit_bad.text)
+
+        r_edit_ok = self.client.post(
+            f"/parts/{custom_id}/edit",
+            data={
+                "name": "Custom Blade V2",
+                "category": "blade",
+                "line": "UX",
+                "weight_g": "37.10",
+                "image_url": "https://example.com/v2.png",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn("Custom Blade V2", r_edit_ok.text)
+
+        r_del_ok = self.client.post(f"/parts/{custom_id}/delete", follow_redirects=True)
+        self.assertIn("silindi", r_del_ok.text)
+        with self.SessionTesting() as db:
+            self.assertIsNone(db.get(Part, custom_id))
+
     def test_deck_copy_reorder_duplicate_warning_and_exports(self) -> None:
         t1_id = int(
             self.client.post(
@@ -208,6 +247,20 @@ class BeybladeTrackerTests(unittest.TestCase):
             )
             self.assertEqual([c.display_name for c in combos_after], ["Phoenix Wing 9-60 Rush", "Wizard Rod 9-60 Ball"])
 
+        # Self-copy must be rejected
+        r_self_copy = self.client.post(
+            f"/tournaments/{t1_id}/copy-deck",
+            data={"source_tournament_id": str(t1_id)},
+            follow_redirects=True,
+        )
+        self.assertIn("Aynı turnuvadan deste kopyalanamaz", r_self_copy.text)
+
+        # Part used in combo cannot be deleted
+        with self.SessionTesting() as db:
+            used_pid = db.query(Part).filter_by(name="Wizard Rod").one().id
+        r_del_used = self.client.post(f"/parts/{used_pid}/delete", follow_redirects=True)
+        self.assertIn("kullanıldığı için silinemez", r_del_used.text)
+
         # Copy deck from t1 into t2
         r_copy = self.client.post(
             f"/tournaments/{t2_id}/copy-deck",
@@ -232,6 +285,19 @@ class BeybladeTrackerTests(unittest.TestCase):
             data={"round_id": str(r_id), "combo_id": str(second_id), "field": "taken", "value": "3"},
         )
 
+        # Edit round label and opponent without losing scores
+        r_edit_rnd = self.client.post(
+            f"/tournaments/{t1_id}/rounds/{r_id}/edit",
+            data={"label": "Çeyrek Final", "opponent": "Yeni Rakip"},
+            follow_redirects=True,
+        )
+        self.assertEqual(r_edit_rnd.status_code, 200)
+        self.assertIn("Çeyrek Final", r_edit_rnd.text)
+        self.assertIn("Yeni Rakip", r_edit_rnd.text)
+        with self.SessionTesting() as db:
+            preserved = db.query(RoundScore).filter_by(round_id=r_id, deck_combo_id=second_id).one()
+            self.assertEqual(preserved.taken, 3)
+
         r_json = self.client.get("/export/json")
         self.assertEqual(r_json.status_code, 200)
         data = json.loads(r_json.text)
@@ -241,7 +307,7 @@ class BeybladeTrackerTests(unittest.TestCase):
         r_csv = self.client.get("/export/csv")
         self.assertEqual(r_csv.status_code, 200)
         self.assertIn("Phoenix Wing 9-60 Rush", r_csv.text)
-        self.assertIn("Swiss 1", r_csv.text)
+        self.assertIn("Çeyrek Final", r_csv.text)
 
     def test_combo_edit_preserves_scores_and_cross_tournament_score_blocked(self) -> None:
         t1_id = int(

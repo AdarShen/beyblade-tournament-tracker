@@ -364,6 +364,9 @@ def copy_deck_from_tournament(
     source_tournament_id: int = Form(...),
     db: Session = Depends(get_db),
 ):
+    if source_tournament_id == tournament_id:
+        return core.redirect_with_error(tournament_id, "Aynı turnuvadan deste kopyalanamaz.")
+
     target = db.get(Tournament, tournament_id)
     if not target:
         raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
@@ -633,6 +636,28 @@ def toggle_round_result(tournament_id: int, round_id: int, db: Session = Depends
         <span id="kpi-wl-sub" hx-swap-oob="true" class="text-xs font-normal text-th-muted">({wins}G-{losses}M)</span>
         """
     )
+
+
+@router.post("/tournaments/{tournament_id}/rounds/{round_id}/edit")
+def edit_round(
+    tournament_id: int,
+    round_id: int,
+    label: str = Form(...),
+    opponent: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    r = db.get(Round, round_id)
+    if not r or r.tournament_id != tournament_id:
+        raise HTTPException(status_code=404, detail="Tur bulunamadı.")
+
+    cleaned_label = label.strip()
+    if not cleaned_label:
+        return core.redirect_with_error(tournament_id, "Tur adı boş olamaz.")
+
+    r.label = cleaned_label
+    r.opponent = opponent.strip() or None
+    db.commit()
+    return RedirectResponse(url=f"/tournaments/{tournament_id}", status_code=303)
 
 
 @router.post("/tournaments/{tournament_id}/rounds/{round_id}/delete")

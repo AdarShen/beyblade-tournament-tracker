@@ -1,14 +1,24 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <meta name="theme-color" content="#0A0B0A" />
+    <meta name="theme-color" id="bx-theme-color-meta" content="#101210" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="BX Ledger" />
     <script>
         (function() {
-            const valid = ['bx-carbon', 'bx-corocoro', 'bx-sheet', 'bx-stadium', 'bx-paper', 'bx-terminal'];
+            const themeColors = {
+                'bx-carbon': '#101210',
+                'bx-corocoro': '#111111',
+                'bx-sheet': '#185C37',
+                'bx-stadium': '#0E141B',
+                'bx-paper': '#FFFFFF',
+                'bx-terminal': '#050805'
+            };
             const saved = localStorage.getItem('bx_theme');
-            document.documentElement.setAttribute('data-theme', valid.includes(saved) ? saved : 'bx-carbon');
+            const active = Object.prototype.hasOwnProperty.call(themeColors, saved) ? saved : 'bx-carbon';
+            document.documentElement.setAttribute('data-theme', active);
+            const meta = document.getElementById('bx-theme-color-meta');
+            if (meta) meta.setAttribute('content', themeColors[active]);
         })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
