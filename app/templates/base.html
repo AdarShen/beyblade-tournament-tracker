@@ -231,10 +231,12 @@
                 }, kind === 'error' ? 3600 : 1400);
             }
         }
-        document.body.addEventListener('htmx:beforeRequest', () => {
+        document.body.addEventListener('htmx:beforeRequest', (evt) => {
+            if (evt.detail?.elt?.id === 'wiki-sync-status') return;
             showBxToast('Kaydediliyor...', 'loading');
         });
         document.body.addEventListener('htmx:afterRequest', (evt) => {
+            if (evt.detail?.elt?.id === 'wiki-sync-status') return;
             if (evt.detail.successful) {
                 showBxToast('Kaydedildi', 'ok');
                 const elt = evt.detail.elt;

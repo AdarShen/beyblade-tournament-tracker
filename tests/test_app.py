@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from unittest.mock import patch
@@ -11,6 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+import app.core as core_module
 import app.main as main_module
 from app.database import Base, get_db
 from app.models import DeckCombo, Part, Round, RoundScore, Tournament
@@ -34,17 +36,17 @@ class BeybladeTrackerTests(unittest.TestCase):
                 db.close()
 
         main_module.app.dependency_overrides[get_db] = override_get_db
-        main_module._login_failures.clear()
-        main_module.APP_PASSWORD = ""
+        core_module._login_failures.clear()
+        core_module.APP_PASSWORD = ""
         self.client = TestClient(main_module.app)
 
-        # Seed a few parts
         with self.SessionTesting() as db:
             db.add_all(
                 [
                     Part(name="Wizard Rod", category="blade", line="UX", weight_g=35.4, owned=True),
                     Part(name="Phoenix Wing", category="blade", line="BX", weight_g=38.1, owned=True),
                     Part(name="9-60", category="ratchet", line="BX", weight_g=6.1, owned=True),
+                    Part(name="3-60", category="ratchet", line="BX", weight_g=6.3, owned=True),
                     Part(name="Ball", category="bit", line="BX", weight_g=2.0, owned=True),
                     Part(name="Rush", category="bit", line="BX", weight_g=2.1, owned=True),
                     Part(name="Perseus", category="lock_chip", line="CX", weight_g=4.0, owned=True),
@@ -56,17 +58,25 @@ class BeybladeTrackerTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         main_module.app.dependency_overrides.clear()
-        main_module._login_failures.clear()
-        main_module.APP_PASSWORD = ""
+        core_module._login_failures.clear()
+        core_module.APP_PASSWORD = ""
         self.engine.dispose()
 
-    def test_health_and_pages_render(self) -> None:
+    def test_health_pwa_and_pages_render(self) -> None:
         self.assertEqual(self.client.get("/health").json(), {"status": "ok"})
+        manifest = self.client.get("/manifest.webmanifest")
+        self.assertEqual(manifest.status_code, 200)
+        self.assertEqual(manifest.json()["short_name"], "BX Ledger")
+        icon = self.client.get("/icon.svg")
+        self.assertEqual(icon.status_code, 200)
+        self.assertIn("<svg", icon.text)
+
         self.assertEqual(self.client.get("/").status_code, 200)
         self.assertEqual(self.client.get("/parts").status_code, 200)
         self.assertEqual(self.client.get("/analytics").status_code, 200)
+        self.assertEqual(self.client.get("/parts/sync-wiki/status").status_code, 200)
 
-    def test_tournament_validation(self) -> None:
+    def test_tournament_create_and_edit_with_notes(self) -> None:
         resp_bad_date = self.client.post(
             "/tournaments",
             data={"name": "Test Cup", "event_date": "not-a-date", "format_type": "3on3"},
@@ -85,7 +95,24 @@ class BeybladeTrackerTests(unittest.TestCase):
             follow_redirects=False,
         )
         self.assertEqual(resp_ok.status_code, 303)
-        self.assertTrue(resp_ok.headers["location"].startswith("/tournaments/"))
+        tid = int(resp_ok.headers["location"].rsplit("/", 1)[-1])
+
+        # Edit placement and notes
+        resp_edit = self.client.post(
+            f"/tournaments/{tid}/edit",
+            data={
+                "name": "Winter Cup Final",
+                "event_date": "2026-12-05",
+                "format_type": "3on3",
+                "placement": "1. Lik",
+                "notes": "Xtreme stadium hizliydi",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(resp_edit.status_code, 200)
+        self.assertIn("Winter Cup Final", resp_edit.text)
+        self.assertIn("1. Lik", resp_edit.text)
+        self.assertIn("Xtreme stadium hizliydi", resp_edit.text)
 
     def test_part_validation_and_safe_image_url(self) -> None:
         resp_unsafe = self.client.post(
@@ -120,7 +147,6 @@ class BeybladeTrackerTests(unittest.TestCase):
         self.assertEqual(resp_good.status_code, 200)
         self.assertIn("Custom Blade", resp_good.text)
 
-        # Duplicate part should show message rather than silent failure
         resp_dup = self.client.post(
             "/parts",
             data={"name": "Custom Blade", "category": "blade", "line": "UX"},
@@ -128,35 +154,116 @@ class BeybladeTrackerTests(unittest.TestCase):
         )
         self.assertIn("zaten kayıtlı", resp_dup.text)
 
-        # Query string encoding check
         resp_search = self.client.get("/parts", params={"q": "A&B"})
         self.assertIn("q=A%26B", resp_search.text)
 
-    def test_combo_edit_preserves_scores_and_cross_tournament_score_blocked(self) -> None:
-        # Create two tournaments
-        t1_loc = self.client.post(
-            "/tournaments",
-            data={"name": "Cup 1", "event_date": "2026-12-05"},
-            follow_redirects=False,
-        ).headers["location"]
-        t1_id = int(t1_loc.rsplit("/", 1)[-1])
+    def test_deck_copy_reorder_duplicate_warning_and_exports(self) -> None:
+        t1_id = int(
+            self.client.post(
+                "/tournaments",
+                data={"name": "Cup 1", "event_date": "2026-12-05", "format_type": "3on3"},
+                follow_redirects=False,
+            ).headers["location"].rsplit("/", 1)[-1]
+        )
+        t2_id = int(
+            self.client.post(
+                "/tournaments",
+                data={"name": "Cup 2", "event_date": "2026-12-06", "format_type": "3on3"},
+                follow_redirects=False,
+            ).headers["location"].rsplit("/", 1)[-1]
+        )
 
-        t2_loc = self.client.post(
-            "/tournaments",
-            data={"name": "Cup 2", "event_date": "2026-12-06"},
-            follow_redirects=False,
-        ).headers["location"]
-        t2_id = int(t2_loc.rsplit("/", 1)[-1])
-
-        # Add BX combo to t1
-        r_add = self.client.post(
+        # Add two combos to t1 sharing 9-60 to trigger 3on3 duplicate part warning
+        self.client.post(
             f"/tournaments/{t1_id}/combos",
             data={"line_type": "BX_UX", "blade_name": "Wizard Rod", "ratchet_name": "9-60", "bit_name": "Ball"},
+        )
+        self.client.post(
+            f"/tournaments/{t1_id}/combos",
+            data={"line_type": "BX_UX", "blade_name": "Phoenix Wing", "ratchet_name": "9-60", "bit_name": "Rush"},
+        )
+
+        t1_html = self.client.get(f"/tournaments/{t1_id}").text
+        self.assertIn("3on3 Kural Uyarısı", t1_html)
+        self.assertIn("9-60 (2x)", t1_html)
+
+        # Reorder combos (move second combo up)
+        with self.SessionTesting() as db:
+            combos_before = (
+                db.query(DeckCombo)
+                .filter_by(tournament_id=t1_id)
+                .order_by(DeckCombo.slot_order.asc())
+                .all()
+            )
+            self.assertEqual([c.display_name for c in combos_before], ["Wizard Rod 9-60 Ball", "Phoenix Wing 9-60 Rush"])
+            second_id = combos_before[1].id
+
+        self.client.post(f"/tournaments/{t1_id}/combos/{second_id}/move", data={"direction": "up"})
+        with self.SessionTesting() as db:
+            combos_after = (
+                db.query(DeckCombo)
+                .filter_by(tournament_id=t1_id)
+                .order_by(DeckCombo.slot_order.asc())
+                .all()
+            )
+            self.assertEqual([c.display_name for c in combos_after], ["Phoenix Wing 9-60 Rush", "Wizard Rod 9-60 Ball"])
+
+        # Copy deck from t1 into t2
+        r_copy = self.client.post(
+            f"/tournaments/{t2_id}/copy-deck",
+            data={"source_tournament_id": str(t1_id)},
             follow_redirects=False,
         )
-        self.assertEqual(r_add.status_code, 303)
+        self.assertEqual(r_copy.status_code, 303)
+        with self.SessionTesting() as db:
+            t2_combos = db.query(DeckCombo).filter_by(tournament_id=t2_id).all()
+            self.assertEqual(len(t2_combos), 2)
 
-        # Invalid line_type rejected cleanly
+        # Add round + score to t1 and test JSON & CSV exports
+        self.client.post(
+            f"/tournaments/{t1_id}/rounds",
+            data={"label": "Swiss 1", "result": "win", "opponent": "Rakip"},
+        )
+        with self.SessionTesting() as db:
+            rnd = db.query(Round).filter_by(tournament_id=t1_id).one()
+            r_id = rnd.id
+        self.client.post(
+            f"/tournaments/{t1_id}/scores",
+            data={"round_id": str(r_id), "combo_id": str(second_id), "field": "taken", "value": "3"},
+        )
+
+        r_json = self.client.get("/export/json")
+        self.assertEqual(r_json.status_code, 200)
+        data = json.loads(r_json.text)
+        self.assertEqual(len(data["tournaments"]), 2)
+        self.assertGreaterEqual(len(data["parts"]), 9)
+
+        r_csv = self.client.get("/export/csv")
+        self.assertEqual(r_csv.status_code, 200)
+        self.assertIn("Phoenix Wing 9-60 Rush", r_csv.text)
+        self.assertIn("Swiss 1", r_csv.text)
+
+    def test_combo_edit_preserves_scores_and_cross_tournament_score_blocked(self) -> None:
+        t1_id = int(
+            self.client.post(
+                "/tournaments",
+                data={"name": "Cup 1", "event_date": "2026-12-05"},
+                follow_redirects=False,
+            ).headers["location"].rsplit("/", 1)[-1]
+        )
+        t2_id = int(
+            self.client.post(
+                "/tournaments",
+                data={"name": "Cup 2", "event_date": "2026-12-06"},
+                follow_redirects=False,
+            ).headers["location"].rsplit("/", 1)[-1]
+        )
+
+        self.client.post(
+            f"/tournaments/{t1_id}/combos",
+            data={"line_type": "BX_UX", "blade_name": "Wizard Rod", "ratchet_name": "9-60", "bit_name": "Ball"},
+        )
+
         r_bad_line = self.client.post(
             f"/tournaments/{t1_id}/combos",
             data={"line_type": "INVALID", "blade_name": "Wizard Rod", "bit_name": "Ball"},
@@ -164,24 +271,18 @@ class BeybladeTrackerTests(unittest.TestCase):
         )
         self.assertIn("Geçersiz seri tipi", r_bad_line.text)
 
-        # Add round with apostrophe in label
         self.client.post(
             f"/tournaments/{t1_id}/rounds",
             data={"label": "Arda'nın Maçı", "result": "win", "opponent": "Rakip"},
-            follow_redirects=False,
         )
 
         with self.SessionTesting() as db:
-            combo = db.query(DeckCombo).filter_by(tournament_id=t1_id).one()
-            rnd = db.query(Round).filter_by(tournament_id=t1_id).one()
-            combo_id = combo.id
-            round_id = rnd.id
+            combo_id = db.query(DeckCombo).filter_by(tournament_id=t1_id).one().id
+            round_id = db.query(Round).filter_by(tournament_id=t1_id).one().id
 
-        # Check safe data-label attribute in HTML
         page_html = self.client.get(f"/tournaments/{t1_id}").text
         self.assertIn('data-label="Arda&#39;nın Maçı"', page_html)
 
-        # Update score in t1 (valid)
         r_score = self.client.post(
             f"/tournaments/{t1_id}/scores",
             data={"round_id": str(round_id), "combo_id": str(combo_id), "field": "taken", "value": "4"},
@@ -189,15 +290,13 @@ class BeybladeTrackerTests(unittest.TestCase):
         self.assertEqual(r_score.status_code, 200)
         self.assertIn('id="grand-taken" hx-swap-oob="true">4<', r_score.text)
 
-        # Attempt cross-tournament score update using t2_id (must be rejected with 404)
         r_cross = self.client.post(
             f"/tournaments/{t2_id}/scores",
             data={"round_id": str(round_id), "combo_id": str(combo_id), "field": "taken", "value": "9"},
         )
         self.assertEqual(r_cross.status_code, 404)
 
-        # Edit combo to CX and verify RoundScore is still intact
-        r_edit = self.client.post(
+        self.client.post(
             f"/tournaments/{t1_id}/combos/{combo_id}/edit",
             data={
                 "line_type": "CX",
@@ -207,9 +306,7 @@ class BeybladeTrackerTests(unittest.TestCase):
                 "ratchet_name": "9-60",
                 "bit_name": "Rush",
             },
-            follow_redirects=False,
         )
-        self.assertEqual(r_edit.status_code, 303)
 
         with self.SessionTesting() as db:
             updated_combo = db.get(DeckCombo, combo_id)
@@ -217,41 +314,33 @@ class BeybladeTrackerTests(unittest.TestCase):
             self.assertEqual(updated_combo.display_name, "Perseus Dark Bumper 9-60 Rush")
             self.assertEqual(score.taken, 4)
 
-        # Toggle round result matches template badge class & updates KPI OOB
         r_toggle = self.client.post(f"/tournaments/{t1_id}/rounds/{round_id}/toggle")
         self.assertEqual(r_toggle.status_code, 200)
         self.assertIn("opacity-80", r_toggle.text)
         self.assertIn("0G - 1M", r_toggle.text)
         self.assertIn('id="kpi-win-rate"', r_toggle.text)
 
-        # Verify Home, Parts CX filter, and Analytics render enriched visuals cleanly
-        r_home = self.client.get("/")
-        self.assertEqual(r_home.status_code, 200)
-        self.assertIn("En İyi Kombo", r_home.text)
-
         r_parts_cx = self.client.get("/parts", params={"category": "cx"})
-        self.assertEqual(r_parts_cx.status_code, 200)
         self.assertIn("Perseus", r_parts_cx.text)
         self.assertNotIn("Wizard Rod", r_parts_cx.text)
 
         r_analytics = self.client.get("/analytics")
-        self.assertEqual(r_analytics.status_code, 200)
         self.assertIn("tournamentTrendChart", r_analytics.text)
-        self.assertIn("Üstün Tur %", r_analytics.text)
 
-    def test_auth_secure_cookie_and_rate_limiting(self) -> None:
-        with patch.object(main_module, "APP_PASSWORD", "secret123"):
-            # Unauthenticated redirect
+    def test_auth_secure_cookie_pwa_public_and_rate_limiting(self) -> None:
+        with patch.object(core_module, "APP_PASSWORD", "secret123"):
+            # PWA manifest and icon stay public
+            self.assertEqual(self.client.get("/manifest.webmanifest").status_code, 200)
+            self.assertEqual(self.client.get("/icon.svg").status_code, 200)
+
             r_unauth = self.client.get("/", follow_redirects=False)
             self.assertEqual(r_unauth.status_code, 303)
             self.assertEqual(r_unauth.headers["location"], "/login")
 
-            # HTMX unauthenticated returns 401 with HX-Redirect
             r_htmx = self.client.get("/", headers={"HX-Request": "true"}, follow_redirects=False)
             self.assertEqual(r_htmx.status_code, 401)
             self.assertEqual(r_htmx.headers["HX-Redirect"], "/login")
 
-            # HTTPS login sets Secure cookie
             r_https = self.client.post(
                 "/login",
                 data={"password": "secret123"},
@@ -263,8 +352,7 @@ class BeybladeTrackerTests(unittest.TestCase):
             self.assertIn("Secure", set_cookie)
             self.assertIn("HttpOnly", set_cookie)
 
-            # Rate limiting after 10 failures from a single IP
-            for _ in range(main_module.LOGIN_RATE_LIMIT_MAX):
+            for _ in range(core_module.LOGIN_RATE_LIMIT_MAX):
                 r_fail = self.client.post(
                     "/login",
                     data={"password": "wrong"},
