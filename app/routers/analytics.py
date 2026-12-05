@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 
 import app.core as core
 from app.database import get_db
-from app.models import DeckCombo, DeckComboPart, Part, Round, RoundScore, Tournament
+from app.models import DeckCombo, DeckComboPart, Part, Player, Round, RoundScore, Tournament
 
 router = APIRouter()
 
@@ -66,13 +66,16 @@ def analytics_page(
     request: Request,
     category: str = "blade",
     tournament_id: str = "",
+    player_id: str = "",
     db: Session = Depends(get_db),
 ):
-    all_tournaments = (
-        db.execute(select(Tournament).order_by(Tournament.event_date.desc(), Tournament.id.desc()))
-        .scalars()
-        .all()
-    )
+    players = db.execute(select(Player).order_by(Player.name.asc())).scalars().all()
+    selected_pid: Optional[int] = int(player_id) if player_id.isdigit() else None
+
+    all_t_stmt = select(Tournament).order_by(Tournament.event_date.desc(), Tournament.id.desc())
+    if selected_pid is not None:
+        all_t_stmt = all_t_stmt.where(Tournament.player_id == selected_pid)
+    all_tournaments = db.execute(all_t_stmt).scalars().all()
 
     selected_tid: Optional[int] = int(tournament_id) if tournament_id.isdigit() else None
 
@@ -84,6 +87,8 @@ def analytics_page(
     )
     if selected_tid is not None:
         stmt = stmt.where(Tournament.id == selected_tid)
+    elif selected_pid is not None:
+        stmt = stmt.where(Tournament.player_id == selected_pid)
 
     tournaments = db.execute(stmt).scalars().all()
 
@@ -359,6 +364,8 @@ def analytics_page(
             "opponent_stats": opponent_stats,
             "selected_category": category,
             "selected_tournament_id": selected_tid,
+            "selected_player_id": selected_pid,
+            "players": players,
             "all_tournaments": all_tournaments,
             "chart_labels": chart_labels,
             "chart_diffs": chart_diffs,

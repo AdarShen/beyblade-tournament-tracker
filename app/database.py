@@ -71,6 +71,12 @@ def run_migrations() -> None:
                         text(f"ALTER TABLE round_scores ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
                     )
 
+    if "tournaments" in table_names:
+        t_cols = {col["name"] for col in insp.get_columns("tournaments")}
+        if "player_id" not in t_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE tournaments ADD COLUMN player_id INTEGER REFERENCES players(id)"))
+
 
 def get_db():
     db = SessionLocal()

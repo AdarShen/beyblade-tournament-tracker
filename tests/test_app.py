@@ -17,7 +17,7 @@ import app.database as db_module
 import app.main as main_module
 from app.database import Base, get_db
 from app.meta_sync import parse_beywatch_payload
-from app.models import DeckCombo, MetaCombo, MetaSyncInfo, Part, Round, RoundScore, SparringSession, Tournament
+from app.models import DeckCombo, MetaCombo, MetaSyncInfo, Part, Player, Round, RoundScore, SparringSession, Tournament
 
 
 def tearDownModule() -> None:
@@ -396,9 +396,15 @@ class BeybladeTrackerTests(unittest.TestCase):
 
     def test_auth_secure_cookie_pwa_public_and_rate_limiting(self) -> None:
         with patch.object(core_module, "APP_PASSWORD", "secret123"):
-            # PWA manifest and icon stay public
+            # PWA manifest, icon, service worker and compiled static CSS stay public
             self.assertEqual(self.client.get("/manifest.webmanifest").status_code, 200)
             self.assertEqual(self.client.get("/icon.svg").status_code, 200)
+            sw = self.client.get("/sw.js")
+            self.assertEqual(sw.status_code, 200)
+            self.assertIn("bx-ledger-v2", sw.text)
+            css = self.client.get("/static/app.css")
+            self.assertEqual(css.status_code, 200)
+            self.assertIn("--accent", css.text)
 
             r_unauth = self.client.get("/", follow_redirects=False)
             self.assertEqual(r_unauth.status_code, 303)
@@ -870,6 +876,78 @@ class BeybladeTrackerTests(unittest.TestCase):
             self.assertEqual(restored_bit.weight_g, 2.45)
             restored_t = db.query(Tournament).filter_by(name="Restored Cup").one()
             self.assertEqual(restored_t.placement, "1. Lik")
+
+    def test_club_league_players_leaderboard_and_filters(self) -> None:
+        # Add two club players
+        self.client.post("/league/players", data={"name": "Arda", "tag": "ARD", "color": "#76E600"})
+        self.client.post("/league/players", data={"name": "Mehmet", "tag": "MHM", "color": "#00D4FF"})
+
+        with self.SessionTesting() as db:
+            arda_id = db.query(Player).filter_by(name="Arda").one().id
+            mehmet_id = db.query(Player).filter_by(name="Mehmet").one().id
+
+        # Create assigned tournaments + 1 unassigned
+        t_arda = int(
+            self.client.post(
+                "/tournaments",
+                data={"name": "Arda Cup", "event_date": "2026-12-05", "format_type": "3on3", "placement": "1. Lik", "player_id": str(arda_id)},
+                follow_redirects=False,
+            ).headers["location"].rsplit("/", 1)[-1]
+        )
+        t_mehmet = int(
+            self.client.post(
+                "/tournaments",
+                data={"name": "Mehmet Cup", "event_date": "2026-12-06", "format_type": "3on3", "player_id": str(mehmet_id)},
+                follow_redirects=False,
+            ).headers["location"].rsplit("/", 1)[-1]
+        )
+        self.client.post(
+            "/tournaments",
+            data={"name": "Legacy Cup", "event_date": "2026-11-01", "format_type": "3on3"},
+            follow_redirects=False,
+        )
+
+        # Add a winning round for Arda
+        self.client.post(
+            f"/tournaments/{t_arda}/combos",
+            data={"line_type": "BX_UX", "blade_name": "Wizard Rod", "ratchet_name": "9-60", "bit_name": "Ball"},
+        )
+        self.client.post(f"/tournaments/{t_arda}/rounds", data={"label": "Final", "result": "win"})
+        with self.SessionTesting() as db:
+            cid = db.query(DeckCombo).filter_by(tournament_id=t_arda).one().id
+            rid = db.query(Round).filter_by(tournament_id=t_arda).one().id
+        self.client.post(
+            f"/tournaments/{t_arda}/scores",
+            data={"round_id": str(rid), "combo_id": str(cid), "field": "taken", "value": "4"},
+        )
+
+        # Assign unassigned Legacy Cup to Mehmet
+        r_assign = self.client.post("/league/assign-unassigned", data={"player_id": str(mehmet_id)}, follow_redirects=True)
+        self.assertEqual(r_assign.status_code, 200)
+        self.assertIn("1 atanmamış turnuva Mehmet", r_assign.text)
+
+        # Check league leaderboard & Home / Analytics player filtering
+        league_html = self.client.get("/league").text
+        self.assertIn("Kulüp Liderlik Tablosu", league_html)
+        self.assertIn("Arda", league_html)
+        self.assertIn("Mehmet", league_html)
+        self.assertIn("Wizard Rod 9-60 Ball", league_html)
+
+        home_arda = self.client.get("/", params={"player_id": str(arda_id)}).text
+        self.assertIn("Arda Cup", home_arda)
+        self.assertNotIn("Mehmet Cup", home_arda)
+
+        an_mehmet = self.client.get("/analytics", params={"player_id": str(mehmet_id)}).text
+        self.assertIn("Mehmet Cup", an_mehmet)
+        self.assertNotIn("Arda Cup", an_mehmet)
+
+        # Deleting a player preserves their tournaments
+        self.client.post(f"/league/players/{mehmet_id}/delete", follow_redirects=False)
+        with self.SessionTesting() as db:
+            self.assertIsNone(db.get(Player, mehmet_id))
+            kept = db.get(Tournament, t_mehmet)
+            self.assertIsNotNone(kept)
+            self.assertIsNone(kept.player_id)
 
 
 if __name__ == "__main__":

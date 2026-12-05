@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 import app.core as core
 from app.database import get_db
-from app.models import DeckCombo, DeckComboPart, Part, Round, RoundScore, Tournament
+from app.models import DeckCombo, DeckComboPart, Part, Player, Round, RoundScore, Tournament
 
 router = APIRouter()
 
@@ -19,12 +19,17 @@ def home(
     request: Request,
     q: str = "",
     fmt: str = "",
+    player_id: str = "",
     db: Session = Depends(get_db),
 ):
+    players = db.execute(select(Player).order_by(Player.name.asc())).scalars().all()
+    selected_pid: Optional[int] = int(player_id) if player_id.isdigit() else None
+
     tournaments = (
         db.execute(
             select(Tournament)
             .options(
+                selectinload(Tournament.player),
                 selectinload(Tournament.combos)
                 .selectinload(DeckCombo.parts)
                 .selectinload(DeckComboPart.part),
@@ -47,10 +52,11 @@ def home(
         losses = sum(1 for r in t.rounds if not r.is_win)
         taken = sum(s.taken for r in t.rounds for s in r.scores)
         given = sum(s.given for r in t.rounds for s in r.scores)
-        career_rounds += len(t.rounds)
-        career_wins += wins
-        career_taken += taken
-        career_given += given
+        if selected_pid is None or t.player_id == selected_pid:
+            career_rounds += len(t.rounds)
+            career_wins += wins
+            career_taken += taken
+            career_given += given
         all_cards.append(
             {
                 "tournament": t,
@@ -70,6 +76,8 @@ def home(
     fmt_clean = fmt.strip()
     q_clean = q.strip().lower()
     tournament_cards = all_cards
+    if selected_pid is not None:
+        tournament_cards = [c for c in tournament_cards if c["tournament"].player_id == selected_pid]
     if fmt_clean:
         tournament_cards = [
             c for c in tournament_cards if c["tournament"].format_type.lower() == fmt_clean.lower()
@@ -80,10 +88,11 @@ def home(
             for c in tournament_cards
             if q_clean in c["tournament"].name.lower()
             or q_clean in (c["tournament"].placement or "").lower()
+            or (c["tournament"].player and q_clean in c["tournament"].player.name.lower())
             or any(q_clean in ct["name"].lower() for ct in c["combo_thumbs"])
         ]
 
-    combo_stats_rows = db.execute(
+    combo_stmt = (
         select(
             DeckCombo.display_name,
             func.count(func.distinct(DeckCombo.tournament_id)).label("tournaments_used"),
@@ -91,6 +100,13 @@ def home(
             func.coalesce(func.sum(RoundScore.given), 0).label("total_given"),
         )
         .outerjoin(RoundScore, RoundScore.deck_combo_id == DeckCombo.id)
+    )
+    if selected_pid is not None:
+        combo_stmt = combo_stmt.join(Tournament, Tournament.id == DeckCombo.tournament_id).where(
+            Tournament.player_id == selected_pid
+        )
+    combo_stats_rows = db.execute(
+        combo_stmt
         .group_by(DeckCombo.display_name)
         .order_by((func.coalesce(func.sum(RoundScore.taken), 0) - func.coalesce(func.sum(RoundScore.given), 0)).desc())
         .limit(10)
@@ -108,8 +124,13 @@ def home(
         else 0
     )
 
+    career_t_count = (
+        sum(1 for t in tournaments if t.player_id == selected_pid)
+        if selected_pid is not None
+        else len(tournaments)
+    )
     career = {
-        "tournaments": len(tournaments),
+        "tournaments": career_t_count,
         "rounds": career_rounds,
         "wins": career_wins,
         "losses": career_rounds - career_wins,
@@ -133,6 +154,8 @@ def home(
             "combo_stats": combo_stats_rows,
             "max_combo_abs_diff": max_combo_abs_diff,
             "career": career,
+            "players": players,
+            "selected_player_id": selected_pid,
             "total_parts": total_parts,
             "owned_parts": owned_parts,
             "q": q,
@@ -149,6 +172,7 @@ def create_tournament(
     format_type: str = Form("3on3"),
     placement: str = Form(""),
     notes: str = Form(""),
+    player_id: str = Form(""),
     db: Session = Depends(get_db),
 ):
     cleaned_name = name.strip()
@@ -158,7 +182,15 @@ def create_tournament(
         parsed_date = date.fromisoformat(event_date.strip()) if event_date.strip() else date.today()
     except ValueError:
         raise HTTPException(status_code=400, detail="Geçersiz tarih formatı.")
+
+    resolved_pid: Optional[int] = None
+    if player_id.strip().isdigit():
+        p = db.get(Player, int(player_id.strip()))
+        if p:
+            resolved_pid = p.id
+
     t = Tournament(
+        player_id=resolved_pid,
         name=cleaned_name,
         event_date=parsed_date,
         format_type=format_type.strip() or "3on3",
@@ -179,6 +211,7 @@ def edit_tournament(
     format_type: str = Form("3on3"),
     placement: str = Form(""),
     notes: str = Form(""),
+    player_id: str = Form(""),
     db: Session = Depends(get_db),
 ):
     t = db.get(Tournament, tournament_id)
@@ -193,6 +226,13 @@ def edit_tournament(
     except ValueError:
         return core.redirect_with_error(tournament_id, "Geçersiz tarih formatı.")
 
+    resolved_pid: Optional[int] = None
+    if player_id.strip().isdigit():
+        p = db.get(Player, int(player_id.strip()))
+        if p:
+            resolved_pid = p.id
+
+    t.player_id = resolved_pid
     t.name = cleaned_name
     t.event_date = parsed_date
     t.format_type = format_type.strip() or "3on3"
@@ -222,6 +262,7 @@ def tournament_detail(
         select(Tournament)
         .where(Tournament.id == tournament_id)
         .options(
+            selectinload(Tournament.player),
             selectinload(Tournament.combos)
             .selectinload(DeckCombo.parts)
             .selectinload(DeckComboPart.part),
@@ -312,6 +353,7 @@ def tournament_detail(
     )
     copyable_tournaments = [t for t in copyable_tournaments if len(t.combos) > 0]
 
+    players = db.execute(select(Player).order_by(Player.name.asc())).scalars().all()
     all_parts = db.execute(select(Part).order_by(Part.name.asc())).scalars().all()
     parts_meta = [
         {
@@ -356,6 +398,7 @@ def tournament_detail(
         name="tournament.html",
         context={
             "tournament": tournament,
+            "players": players,
             "placement_tier": core.get_placement_tier(tournament.placement),
             "score_map": score_map,
             "combo_totals": combo_totals,

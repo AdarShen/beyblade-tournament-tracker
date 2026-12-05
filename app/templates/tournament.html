@@ -7,6 +7,12 @@
     <div>
         <div class="flex flex-wrap items-center gap-2.5">
             <h1 class="text-xl font-bold tracking-tight text-th-text">{{ tournament.name }}</h1>
+            {% if tournament.player %}
+            <a href="/league" class="font-mono text-[11px] px-1.5 py-0.5 rounded-[2px] border border-th-border bg-th-surface text-th-text inline-flex items-center gap-1.5 hover:border-th-accent transition">
+                <span class="w-2 h-2 rounded-full" style="background:{{ tournament.player.color }}"></span>
+                <span>{{ tournament.player.name }}</span>
+            </a>
+            {% endif %}
             <span class="font-mono text-[11px] uppercase px-1.5 py-0.5 border border-th-border bg-th-surface text-th-text rounded-[2px]">
                 {{ tournament.format_type }}
             </span>
@@ -89,6 +95,18 @@
                     class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
             </div>
         </div>
+        {% if players %}
+        <div>
+            <label class="block text-xs font-medium text-th-muted mb-1">Oyuncu (Kulüp Ligi)</label>
+            <select name="player_id"
+                class="w-full sm:w-64 rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none">
+                <option value="">Kişisel / Belirtilmemiş</option>
+                {% for p in players %}
+                <option value="{{ p.id }}" {% if tournament.player_id == p.id %}selected{% endif %}>{{ p.name }}{% if p.tag %} ({{ p.tag }}){% endif %}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
         <div>
             <label class="block text-xs font-medium text-th-muted mb-1">Turnuva / Meta Notları</label>
             <textarea name="notes" rows="2" placeholder="Stadyum gözlemleri, zorlandığın eşleşmeler, fırlatma notları..."

@@ -20,8 +20,17 @@
            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 text-xs font-mono text-th-muted hover:text-th-text transition">
             <span>JSON</span>
         </a>
-        <form method="get" action="/analytics" class="flex items-center gap-2">
+        <form method="get" action="/analytics" class="flex flex-wrap items-center gap-2">
             <input type="hidden" name="category" value="{{ selected_category }}" />
+            {% if players %}
+            <select name="player_id" onchange="this.form.submit()"
+                class="rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none">
+                <option value="">Tüm Oyuncular</option>
+                {% for p in players %}
+                <option value="{{ p.id }}" {% if selected_player_id == p.id %}selected{% endif %}>{{ p.name }}</option>
+                {% endfor %}
+            </select>
+            {% endif %}
             <select name="tournament_id" onchange="this.form.submit()"
                 class="rounded-[2px] bg-th-surface border border-th-border px-3 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none">
                 <option value="">Tüm Turnuvalar</option>
@@ -153,7 +162,7 @@
             <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-xs font-mono">
                 {% set tabs = [('blade', 'Blade'), ('ratchet', 'Ratchet'), ('bit', 'Bit'), ('cx', 'CX'), ('all', 'Tümü')] %}
                 {% for key, label in tabs %}
-                <a href="/analytics?category={{ key }}{% if selected_tournament_id %}&tournament_id={{ selected_tournament_id }}{% endif %}"
+                <a href="/analytics?category={{ key }}{% if selected_tournament_id %}&tournament_id={{ selected_tournament_id }}{% endif %}{% if selected_player_id %}&player_id={{ selected_player_id }}{% endif %}"
                    class="px-2.5 py-1 {% if not loop.first %}border-l border-th-border{% endif %} {% if selected_category == key %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
                     {{ label }}
                 </a>

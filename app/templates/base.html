@@ -4,32 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{% block title %}Beyblade X Kayıt Defteri{% endblock %}</title>
-{% include "_theme_head.html" %}
+    {% include "_theme_head.html" %}
     <script src="https://unpkg.com/htmx.org@2.0.3"></script>
-    <style>
-        h1, h2, h3 { font-family: var(--font-display); }
-        .bx-header {
-            background-color: var(--hdr-bg);
-            color: var(--hdr-text);
-            border-top: var(--hdr-top);
-            border-bottom: 1px solid var(--hdr-border);
-        }
-        .bx-nav-link { color: var(--hdr-muted); border-bottom: 2px solid transparent; }
-        .bx-nav-link:hover { color: var(--hdr-text); }
-        .bx-nav-link.is-active { color: var(--hdr-active); border-bottom-color: var(--hdr-active); font-weight: 600; }
-        main section {
-            border-radius: var(--radius) !important;
-            border-width: var(--border-w);
-            box-shadow: var(--card-shadow);
-        }
-        html[data-theme="bx-corocoro"] button[type="submit"],
-        html[data-theme="bx-corocoro"] .bg-th-accent {
-            border: 1px solid #141414;
-        }
-        .tabular { font-variant-numeric: tabular-nums; }
-        input[type=number]::-webkit-inner-spin-button,
-        input[type=number]::-webkit-outer-spin-button { opacity: 0.35; }
-    </style>
 </head>
 <body class="min-h-screen antialiased selection:bg-th-accent selection:text-th-accent-fg">
     {% set path = request.url.path %}
@@ -59,10 +35,22 @@
                     <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" x2="19" y1="19" y2="13"/><line x1="16" x2="20" y1="16" y2="20"/><line x1="19" x2="21" y1="21" y2="19"/></svg>
                     <span>Test</span>
                 </a>
+                <a href="/league"
+                   class="bx-nav-link h-full hidden sm:inline-flex items-center gap-1.5 transition {% if path.startswith('/league') %}is-active{% endif %}">
+                    <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    <span>Kulüp</span>
+                </a>
                 <a href="/parts"
                    class="bx-nav-link h-full hidden sm:inline-flex items-center gap-1.5 transition {% if path.startswith('/parts') %}is-active{% endif %}">
                     <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
                     <span>Envanter</span>
+                </a>
+
+                <!-- Mobil Kulüp Kısayolu -->
+                <a href="/league" title="Kulüp Ligi" aria-label="Kulüp Ligi"
+                   class="sm:hidden inline-flex items-center justify-center p-1.5 rounded-[2px] border transition"
+                   style="border-color: {% if path.startswith('/league') %}var(--hdr-active){% else %}var(--hdr-border){% endif %}; color: {% if path.startswith('/league') %}var(--hdr-active){% else %}var(--hdr-text){% endif %};">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                 </a>
 
                 <!-- Renk Önizlemeli Tema Seçici -->
@@ -96,6 +84,10 @@
             </nav>
         </div>
     </header>
+
+    <div id="bx-offline-banner" class="hidden bg-th-surface2 border-b border-th-warn px-4 py-1.5 text-center font-mono text-[11px] text-th-warn">
+        Çevrimdışı mod — önbellekten görüntüleniyor (internet dönünce kayıt yapabilirsin)
+    </div>
 
     <main class="max-w-7xl mx-auto px-3 sm:px-4 pt-4 sm:py-6 pb-20 sm:pb-6">
         {% block content %}{% endblock %}
@@ -304,6 +296,22 @@
         document.body.addEventListener('htmx:sendError', () => {
             showBxToast('Bağlantı hatası', 'error');
         });
+
+        // PWA Service Worker & Çevrimdışı Durum Göstergesi
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').catch(() => {});
+            });
+        }
+        function syncOnlineBanner() {
+            const b = document.getElementById('bx-offline-banner');
+            if (!b) return;
+            if (navigator.onLine) b.classList.add('hidden');
+            else b.classList.remove('hidden');
+        }
+        window.addEventListener('online', syncOnlineBanner);
+        window.addEventListener('offline', syncOnlineBanner);
+        document.addEventListener('DOMContentLoaded', syncOnlineBanner);
     </script>
 </body>
 </html>

@@ -38,15 +38,30 @@ class Part(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow_naive)
 
 
+class Player(Base):
+    __tablename__ = "players"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    tag: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    color: Mapped[str] = mapped_column(String(16), default="#76E600", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow_naive, nullable=False)
+
+    tournaments: Mapped[list["Tournament"]] = relationship(back_populates="player")
+
+
 class Tournament(Base):
     __tablename__ = "tournaments"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    player_id: Mapped[Optional[int]] = mapped_column(ForeignKey("players.id"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     event_date: Mapped[date] = mapped_column(Date, default=date.today, nullable=False)
     format_type: Mapped[str] = mapped_column(String(32), default="3on3", nullable=False)
     placement: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    player: Mapped[Optional["Player"]] = relationship(back_populates="tournaments")
 
     combos: Mapped[list["DeckCombo"]] = relationship(
         back_populates="tournament",

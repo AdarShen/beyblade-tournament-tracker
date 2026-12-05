@@ -1,0 +1,249 @@
+{% extends "base.html" %}
+{% block title %}Kulüp Ligi | BX // LEDGER{% endblock %}
+
+{% block content %}
+{% if msg %}
+<div class="mb-5 px-3.5 py-2.5 rounded-[2px] bg-th-surface border border-th-border text-th-text text-sm">
+    {{ msg }}
+</div>
+{% endif %}
+
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 mb-5 border-b border-th-border">
+    <div>
+        <h1 class="text-xl font-bold tracking-tight text-th-text">Kulüp & Arkadaş Ligi</h1>
+        <p class="text-xs text-th-muted mt-1">
+            Birden fazla oyuncunun turnuvalarını tek ligde topla, sıralama ve kulüp kombo istatistiklerini kıyasla.
+        </p>
+    </div>
+    <div class="font-mono text-xs text-th-muted">
+        {{ players|length }} oyuncu · {{ total_tournaments }} turnuva
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <!-- Sol: Oyuncu Ekle & Atanmamış Turnuvaları Bağla -->
+    <div class="lg:col-span-4 space-y-5">
+        <section class="bg-th-surface border border-th-border rounded-[3px]">
+            <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2">
+                <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Oyuncu Ekle</h2>
+            </div>
+            <form action="/league/players" method="post" class="p-4 space-y-3">
+                <div>
+                    <label class="block text-xs font-medium text-th-muted mb-1">Oyuncu Adı</label>
+                    <input type="text" name="name" required placeholder="Arda, Mehmet, Ege..."
+                        class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-th-muted mb-1">Kısa Kod (Tag)</label>
+                        <input type="text" name="tag" maxlength="6" placeholder="ARD"
+                            class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm font-mono uppercase text-th-text focus:border-th-accent focus:outline-none" />
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-th-muted mb-1">Renk</label>
+                        <input type="color" name="color" value="#76E600"
+                            class="w-full h-[38px] rounded-[2px] bg-th-surface border border-th-border p-1 cursor-pointer" />
+                    </div>
+                </div>
+                <button type="submit"
+                    class="w-full py-2 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold text-sm transition cursor-pointer">
+                    Kulübe Ekle
+                </button>
+            </form>
+        </section>
+
+        {% if unassigned_count > 0 and players %}
+        <section class="bg-th-surface border border-th-border rounded-[3px]">
+            <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2">
+                <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Atanmamış Turnuvalar ({{ unassigned_count }})</h2>
+            </div>
+            <form action="/league/assign-unassigned" method="post" class="p-4 space-y-3">
+                <p class="text-xs text-th-muted leading-relaxed">
+                    Daha önce oyuncu seçilmeden kaydedilen <strong>{{ unassigned_count }}</strong> turnuvayı tek tıkla bir oyuncuya bağlayabilirsin.
+                </p>
+                <select name="player_id"
+                    class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none">
+                    {% for p in players %}
+                    <option value="{{ p.id }}">{{ p.name }} ({{ p.tag }})</option>
+                    {% endfor %}
+                </select>
+                <button type="submit"
+                    class="w-full py-1.5 rounded-[2px] border border-th-border bg-th-surface2 hover:bg-th-surface3 text-th-text font-mono text-xs font-semibold transition cursor-pointer">
+                    Tümünü Bu Oyuncuya Bağla
+                </button>
+            </form>
+        </section>
+        {% endif %}
+
+        {% if players %}
+        <section class="bg-th-surface border border-th-border rounded-[3px]">
+            <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2">
+                <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Kayıtlı Oyuncular</h2>
+            </div>
+            <div class="divide-y divide-th-border2">
+                {% for p in players %}
+                <div class="px-4 py-2.5 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: {{ p.color }};"></span>
+                        <span class="font-medium text-sm text-th-text truncate">{{ p.name }}</span>
+                        {% if p.tag %}
+                        <span class="font-mono text-[10px] px-1 py-0 border border-th-border text-th-muted rounded-[2px]">{{ p.tag }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <a href="/?player_id={{ p.id }}" class="font-mono text-[11px] text-th-muted hover:text-th-accent">Turnuvalar</a>
+                        <form action="/league/players/{{ p.id }}/delete" method="post"
+                              data-pname="{{ p.name }}"
+                              onsubmit="return confirm(this.dataset.pname + ' profilini silmek istiyor musun? (Turnuvalar silinmez)');">
+                            <button type="submit" title="Oyuncuyu sil" class="text-th-dim hover:text-th-neg p-0.5 cursor-pointer">
+                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
+    </div>
+
+    <!-- Sağ: Liderlik Tablosu & Kulüp Komboları -->
+    <div class="lg:col-span-8 space-y-6">
+        <section class="bg-th-surface border border-th-border rounded-[3px]">
+            <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex flex-wrap items-center justify-between gap-2">
+                <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Kulüp Liderlik Tablosu</h2>
+                <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-[11px] font-mono">
+                    {% for skey, slbl in [('wins', 'Galibiyet'), ('diff', 'Net Diff'), ('win_rate', 'Win %'), ('titles', '1.lik')] %}
+                    <a href="/league?sort={{ skey }}"
+                       class="px-2 py-1 {% if not loop.first %}border-l border-th-border{% endif %} {% if selected_sort == skey %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
+                        {{ slbl }}
+                    </a>
+                    {% endfor %}
+                </div>
+            </div>
+
+            {% if leaderboard %}
+            <!-- Mobil Kartlar -->
+            <div class="sm:hidden divide-y divide-th-border2 tabular">
+                {% for row in leaderboard %}
+                {% set p = row.player %}
+                <div class="p-3.5 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="font-mono text-xs font-bold px-1.5 py-0.5 rounded-[2px] {% if loop.index == 1 %}bx-badge-gold{% elif loop.index == 2 %}bx-badge-silver{% elif loop.index == 3 %}bx-badge-bronze{% else %}border border-th-border text-th-muted{% endif %}">#{{ loop.index }}</span>
+                            <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:{{ p.color }}"></span>
+                            <a href="/analytics?player_id={{ p.id }}" class="font-semibold text-sm text-th-text truncate">{{ p.name }}</a>
+                            {% if row.first_places > 0 %}<span class="font-mono text-[10px] bx-badge-gold px-1 rounded-[2px]">{{ row.first_places }}× 1.</span>{% endif %}
+                        </div>
+                        <span class="font-mono text-xs font-semibold {% if row.diff > 0 %}text-th-pos{% elif row.diff < 0 %}text-th-neg{% else %}text-th-dim{% endif %}">
+                            {% if row.diff > 0 %}+{% endif %}{{ row.diff }} Diff
+                        </span>
+                    </div>
+                    <div class="flex items-center justify-between font-mono text-xs text-th-muted">
+                        <span>{{ row.wins }}G-{{ row.losses }}M (%{{ row.win_rate }}) · {{ row.tournaments }} turnuva</span>
+                        <span>{{ row.taken }}/{{ row.given }}</span>
+                    </div>
+                    <div class="h-1.5 w-full bg-th-surface3 overflow-hidden">
+                        <div class="h-full" style="width: {{ row.win_rate }}%; background: {{ p.color }};"></div>
+                    </div>
+                    {% if row.signature_combo %}
+                    <div class="font-mono text-[10px] text-th-muted truncate">En İyi Kombo: <span class="text-th-text">{{ row.signature_combo }}</span></div>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+
+            <!-- Masaüstü Tablo -->
+            <div class="hidden sm:block overflow-x-auto">
+                <table class="w-full text-sm text-left border-collapse tabular">
+                    <thead class="bg-th-surface2 border-b border-th-border2 font-mono text-[11px] uppercase text-th-muted">
+                        <tr>
+                            <th class="px-3 py-2 font-medium text-center w-12">#</th>
+                            <th class="px-4 py-2 font-medium">Oyuncu</th>
+                            <th class="px-3 py-2 font-medium text-right">Turnuva</th>
+                            <th class="px-3 py-2 font-medium text-center">1.lik / Podyum</th>
+                            <th class="px-3 py-2 font-medium text-center">Skor</th>
+                            <th class="px-3 py-2 font-medium text-right min-w-[120px]">Win %</th>
+                            <th class="px-4 py-2 font-medium text-right">Net Diff</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-th-border2">
+                        {% for row in leaderboard %}
+                        {% set p = row.player %}
+                        <tr class="hover:bg-th-hover transition-colors">
+                            <td class="px-3 py-2.5 text-center">
+                                <span class="font-mono text-xs font-bold px-1.5 py-0.5 rounded-[2px] {% if loop.index == 1 %}bx-badge-gold{% elif loop.index == 2 %}bx-badge-silver{% elif loop.index == 3 %}bx-badge-bronze{% else %}text-th-muted{% endif %}">
+                                    #{{ loop.index }}
+                                </span>
+                            </td>
+                            <td class="px-4 py-2.5">
+                                <div class="flex items-center gap-2">
+                                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:{{ p.color }}"></span>
+                                    <a href="/analytics?player_id={{ p.id }}" class="font-semibold text-th-text hover:text-th-accent transition">{{ p.name }}</a>
+                                    {% if p.tag %}<span class="font-mono text-[10px] px-1 border border-th-border text-th-muted rounded-[2px]">{{ p.tag }}</span>{% endif %}
+                                </div>
+                                {% if row.signature_combo %}
+                                <div class="font-mono text-[10px] text-th-muted mt-0.5 truncate max-w-[230px]">MVP: {{ row.signature_combo }}</div>
+                                {% endif %}
+                            </td>
+                            <td class="px-3 py-2.5 font-mono text-xs text-right text-th-muted">{{ row.tournaments }}</td>
+                            <td class="px-3 py-2.5 font-mono text-xs text-center text-th-text">{{ row.first_places }} / {{ row.podiums }}</td>
+                            <td class="px-3 py-2.5 font-mono text-xs font-semibold text-center text-th-text">{{ row.wins }}G-{{ row.losses }}M</td>
+                            <td class="px-3 py-2.5">
+                                <div class="flex items-center justify-end gap-2">
+                                    <div class="w-12 h-1.5 bg-th-surface3 overflow-hidden">
+                                        <div class="h-full" style="width: {{ row.win_rate }}%; background: {{ p.color }};"></div>
+                                    </div>
+                                    <span class="font-mono text-xs text-th-text w-11 text-right">%{{ row.win_rate }}</span>
+                                </div>
+                            </td>
+                            <td class="px-4 py-2.5 font-mono text-xs font-semibold text-right {% if row.diff > 0 %}text-th-pos{% elif row.diff < 0 %}text-th-neg{% else %}text-th-dim{% endif %}">
+                                {% if row.diff > 0 %}+{% endif %}{{ row.diff }}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="p-8 text-center space-y-2">
+                <p class="text-sm text-th-muted">Henüz kulüp oyuncusu eklenmedi.</p>
+                <p class="text-xs text-th-dim">Sol panelden kendini ve arkadaşlarını ekleyip turnuvaları oyunculara bağlayabilirsin.</p>
+            </div>
+            {% endif %}
+        </section>
+
+        {% if top_club_combos %}
+        <section class="bg-th-surface border border-th-border rounded-[3px]">
+            <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2">
+                <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Kulüp İçi En Güçlü Kombolar</h2>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm text-left border-collapse tabular">
+                    <thead class="bg-th-surface2 border-b border-th-border2 font-mono text-[11px] uppercase text-th-muted">
+                        <tr>
+                            <th class="px-4 py-2 font-medium">Kombo</th>
+                            <th class="px-3 py-2 font-medium">Oyuncular</th>
+                            <th class="px-3 py-2 font-medium text-right">Taken / Given</th>
+                            <th class="px-4 py-2 font-medium text-right">Net Diff</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-th-border2">
+                        {% for c in top_club_combos %}
+                        <tr class="hover:bg-th-hover transition-colors">
+                            <td class="px-4 py-2 font-medium text-th-text">{{ c.name }}</td>
+                            <td class="px-3 py-2 font-mono text-xs text-th-muted">{{ c.players | join(', ') if c.players else '—' }}</td>
+                            <td class="px-3 py-2 font-mono text-xs text-right text-th-muted">{{ c.taken }} / {{ c.given }}</td>
+                            <td class="px-4 py-2 font-mono text-xs font-semibold text-right {% if c.diff > 0 %}text-th-pos{% elif c.diff < 0 %}text-th-neg{% else %}text-th-dim{% endif %}">
+                                {% if c.diff > 0 %}+{% endif %}{{ c.diff }}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

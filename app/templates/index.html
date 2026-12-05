@@ -72,6 +72,18 @@
                 <input type="text" name="placement" placeholder="Top 8, 1. Lik"
                     class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:outline-none focus:border-th-accent" />
             </div>
+            {% if players %}
+            <div>
+                <label class="block text-xs font-medium text-th-muted mb-1">Oyuncu (Kulüp Ligi)</label>
+                <select name="player_id"
+                    class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:outline-none focus:border-th-accent">
+                    <option value="">Kişisel / Belirtilmemiş</option>
+                    {% for p in players %}
+                    <option value="{{ p.id }}" {% if selected_player_id == p.id %}selected{% endif %}>{{ p.name }}{% if p.tag %} ({{ p.tag }}){% endif %}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
             <button type="submit"
                 class="w-full inline-flex items-center justify-center gap-1.5 bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold py-2 rounded-[2px] text-sm transition cursor-pointer">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
@@ -98,10 +110,19 @@
                         </a>
                         {% endfor %}
                     </div>
-                    <form method="get" action="/" class="flex-1 flex gap-1.5">
+                    <form method="get" action="/" class="flex-1 flex flex-wrap gap-1.5">
                         {% if selected_fmt %}<input type="hidden" name="fmt" value="{{ selected_fmt }}" />{% endif %}
+                        {% if players %}
+                        <select name="player_id" onchange="this.form.submit()"
+                            class="rounded-[2px] bg-th-surface border border-th-border px-2 py-1 text-xs font-mono text-th-text">
+                            <option value="">Tüm Oyuncular</option>
+                            {% for p in players %}
+                            <option value="{{ p.id }}" {% if selected_player_id == p.id %}selected{% endif %}>{{ p.name }}</option>
+                            {% endfor %}
+                        </select>
+                        {% endif %}
                         <input type="text" name="q" value="{{ q }}" placeholder="Turnuva, derece veya kombo ara..."
-                            class="flex-1 min-w-0 rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1 text-xs text-th-text focus:border-th-accent focus:outline-none" />
+                            class="flex-1 min-w-[120px] rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1 text-xs text-th-text focus:border-th-accent focus:outline-none" />
                         <button type="submit" class="px-2.5 py-1 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 font-mono text-[11px] text-th-text cursor-pointer">Ara</button>
                     </form>
                 </div>
@@ -176,6 +197,11 @@
                                     <a href="/tournaments/{{ t.id }}" class="font-semibold text-th-text hover:text-th-accent transition">
                                         {{ t.name }}
                                     </a>
+                                    {% if t.player %}
+                                    <span class="font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] border border-th-border2 bg-th-surface2 text-th-text inline-flex items-center gap-1">
+                                        <span class="w-1.5 h-1.5 rounded-full" style="background:{{ t.player.color }}"></span>{{ t.player.tag or t.player.name }}
+                                    </span>
+                                    {% endif %}
                                     {% if t.placement %}
                                     {% set tier = item.placement_tier %}
                                     <span class="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] {% if tier == 'gold' %}bx-badge-gold{% elif tier == 'silver' %}bx-badge-silver{% elif tier == 'bronze' %}bx-badge-bronze{% elif tier == 'top' %}bx-badge-top{% else %}border border-th-border text-th-muted{% endif %}">
