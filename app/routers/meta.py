@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, selectinload
 import app.core as core
 from app.database import SessionLocal, get_db
 from app.meta_sync import sync_meta_from_beywatch
-from app.models import DeckCombo, DeckComboPart, MetaCombo, MetaSyncInfo, Part, RoundScore, Tournament
+from app.models import DeckCombo, DeckComboPart, MetaCombo, MetaSyncInfo, Part, RoundScore, Tournament, User
 
 router = APIRouter()
 
@@ -299,18 +299,15 @@ def _compute_upgrade_suggestions(evaluated: list[dict], matcher: Optional[PartMa
     return ranked[:6]
 
 
-def _build_personal_stats_by_part_sig(db: Session) -> dict[frozenset[int], dict]:
+def _build_personal_stats_by_part_sig(db: Session, user_id: Optional[int] = None) -> dict[frozenset[int], dict]:
     """Kullanicinin kendi turnuva kombo performansini parca-ID imzasina gore toplar."""
-    combos = (
-        db.execute(
-            select(DeckCombo).options(
-                selectinload(DeckCombo.parts),
-                selectinload(DeckCombo.scores),
-            )
-        )
-        .scalars()
-        .all()
+    stmt = select(DeckCombo).options(
+        selectinload(DeckCombo.parts),
+        selectinload(DeckCombo.scores),
     )
+    if user_id is not None:
+        stmt = stmt.join(Tournament, Tournament.id == DeckCombo.tournament_id).where(Tournament.user_id == user_id)
+    combos = db.execute(stmt).scalars().all()
     acc: dict[frozenset[int], dict] = {}
     for c in combos:
         sig = frozenset(dp.part_id for dp in c.parts)
@@ -391,17 +388,22 @@ def meta_page(
     q: str = "",
     sort: str = "rank",
     msg: Optional[str] = None,
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     meta_combos = db.execute(select(MetaCombo).order_by(MetaCombo.rank.asc(), MetaCombo.wins.desc())).scalars().all()
-    all_parts = db.execute(select(Part)).scalars().all()
+    all_parts = core.get_effective_parts(db, current_user.id)
     sync_info = db.get(MetaSyncInfo, 1)
     tournaments = (
-        db.execute(select(Tournament).order_by(Tournament.event_date.desc(), Tournament.id.desc()))
+        db.execute(
+            select(Tournament)
+            .where(Tournament.user_id == current_user.id)
+            .order_by(Tournament.event_date.desc(), Tournament.id.desc())
+        )
         .scalars()
         .all()
     )
-    personal_by_sig = _build_personal_stats_by_part_sig(db)
+    personal_by_sig = _build_personal_stats_by_part_sig(db, current_user.id)
 
     matcher = PartMatcher(all_parts)
     evaluated: list[dict] = []
@@ -563,6 +565,7 @@ def meta_sync_status():
 def create_tournament_from_recommended_deck(
     meta_ids: list[int] = Form(...),
     tournament_name: str = Form(""),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     clean_ids = list(dict.fromkeys(meta_ids))[:3]
@@ -578,7 +581,10 @@ def create_tournament_from_recommended_deck(
         return RedirectResponse(url="/meta", status_code=303)
 
     t_name = tournament_name.strip() or f"Meta 3on3 ({date.today().strftime('%d.%m.%Y')})"
+    pid = core.ensure_player_for_user(db, current_user).id if current_user.password_hash else None
     t = Tournament(
+        user_id=current_user.id,
+        player_id=pid,
         name=t_name,
         event_date=date.today(),
         format_type="3on3",
@@ -600,6 +606,7 @@ def toggle_meta_wishlist_part(
     request: Request,
     name: str = Form(...),
     role: str = Form("blade"),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     clean_name = name.strip()
@@ -618,18 +625,21 @@ def toggle_meta_wishlist_part(
             category=default_cat,
             line="CX" if default_cat in core.CX_CATEGORIES else "UNKNOWN",
             owned=False,
-            wishlist=True,
+            wishlist=False,
             source="meta",
         )
         db.add(part)
+        db.flush()
+        up = core.upsert_user_part(db, current_user.id, part.id, wishlist=True)
     else:
-        part.wishlist = not part.wishlist
+        up = core.upsert_user_part(db, current_user.id, part.id)
+        up.wishlist = not up.wishlist
 
     db.commit()
 
     if request.headers.get("HX-Request"):
         vals_json = html.escape(json.dumps({"name": clean_name, "role": role.strip()}, ensure_ascii=False))
-        if part.wishlist:
+        if up.wishlist:
             cls = "border-th-warn bg-th-surface2 text-th-warn"
             label = "★ Listede"
         else:
@@ -655,13 +665,14 @@ def toggle_meta_wishlist_part(
 def add_meta_combo_to_tournament(
     meta_id: int,
     tournament_id: int = Form(...),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     mc = db.get(MetaCombo, meta_id)
     if not mc:
         raise HTTPException(status_code=404, detail="Meta kombo bulunamadı.")
     tournament = db.get(Tournament, tournament_id)
-    if not tournament:
+    if not tournament or tournament.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
 
     all_parts = db.execute(select(Part)).scalars().all()

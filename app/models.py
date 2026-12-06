@@ -21,6 +21,20 @@ def utcnow_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    username: Mapped[str] = mapped_column(String(48), unique=True, nullable=False, index=True)
+    display_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    tag: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    color: Mapped[str] = mapped_column(String(16), default="#76E600", nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow_naive, nullable=False)
+
+
 class Part(Base):
     __tablename__ = "parts"
     __table_args__ = (UniqueConstraint("name", "category", name="uq_part_name_category"),)
@@ -39,10 +53,26 @@ class Part(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow_naive)
 
 
+class UserPart(Base):
+    __tablename__ = "user_parts"
+    __table_args__ = (UniqueConstraint("user_id", "part_id", name="uq_user_part"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    part_id: Mapped[int] = mapped_column(ForeignKey("parts.id"), nullable=False, index=True)
+    owned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    wishlist: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    weight_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+
+    user: Mapped["User"] = relationship()
+    part: Mapped["Part"] = relationship()
+
+
 class Player(Base):
     __tablename__ = "players"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
     tag: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
     color: Mapped[str] = mapped_column(String(16), default="#76E600", nullable=False)
@@ -55,6 +85,7 @@ class Tournament(Base):
     __tablename__ = "tournaments"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     player_id: Mapped[Optional[int]] = mapped_column(ForeignKey("players.id"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     event_date: Mapped[date] = mapped_column(Date, default=date.today, nullable=False)
@@ -190,6 +221,7 @@ class SparringSession(Base):
     __tablename__ = "sparring_sessions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     combo_a: Mapped[str] = mapped_column(String(200), nullable=False)
     combo_b: Mapped[str] = mapped_column(String(200), nullable=False)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

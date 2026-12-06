@@ -29,6 +29,8 @@ from app.models import (
     RoundScore,
     SparringSession,
     Tournament,
+    User,
+    UserPart,
 )
 
 
@@ -56,6 +58,7 @@ class BeybladeTrackerTests(unittest.TestCase):
         main_module.app.dependency_overrides[get_db] = override_get_db
         core_module._login_failures.clear()
         core_module.APP_PASSWORD = ""
+        core_module.INVITE_CODE = ""
         self.client = TestClient(main_module.app)
 
         with self.SessionTesting() as db:
@@ -79,6 +82,7 @@ class BeybladeTrackerTests(unittest.TestCase):
         main_module.app.dependency_overrides.clear()
         core_module._login_failures.clear()
         core_module.APP_PASSWORD = ""
+        core_module.INVITE_CODE = ""
         self.engine.dispose()
 
     def test_health_pwa_and_pages_render(self) -> None:
@@ -413,13 +417,16 @@ class BeybladeTrackerTests(unittest.TestCase):
             self.assertEqual(self.client.get("/icon.svg").status_code, 200)
             sw = self.client.get("/sw.js")
             self.assertEqual(sw.status_code, 200)
-            self.assertIn("bx-ledger-v3", sw.text)
-            self.assertIn("/static/app.css?v=3", sw.text)
+            ver = core_module.get_asset_version()
+            self.assertIn(f"bx-ledger-{ver}", sw.text)
+            self.assertIn(f"/static/app.css?v={ver}", sw.text)
+            self.assertIn(f"/static/tournament.js?v={ver}", sw.text)
             self.assertIn("/static/vendor/htmx.min.js", sw.text)
             self.assertIn("/static/vendor/chart.umd.min.js", sw.text)
             css = self.client.get("/static/app.css")
             self.assertEqual(css.status_code, 200)
             self.assertIn("--accent", css.text)
+            self.assertEqual(self.client.get("/static/tournament.js").status_code, 200)
             self.assertEqual(self.client.get("/static/vendor/htmx.min.js").status_code, 200)
             self.assertEqual(self.client.get("/static/vendor/chart.umd.min.js").status_code, 200)
 
@@ -789,9 +796,11 @@ class BeybladeTrackerTests(unittest.TestCase):
             self.assertIsNone(db.get(SparringSession, sp_id))
 
         # 2. Inventory unweighed filter
-        with self.SessionTesting() as db:
-            db.add(Part(name="Unweighed Bit", category="bit", line="UX", weight_g=None, owned=True))
-            db.commit()
+        self.client.post(
+            "/parts",
+            data={"name": "Unweighed Bit", "category": "bit", "line": "UX", "owned": "1"},
+            follow_redirects=False,
+        )
         r_unw = self.client.get("/parts", params={"owned_only": "1", "unweighed": "1"})
         self.assertEqual(r_unw.status_code, 200)
         self.assertIn("Unweighed Bit", r_unw.text)
@@ -890,7 +899,8 @@ class BeybladeTrackerTests(unittest.TestCase):
 
         with self.SessionTesting() as db:
             restored_bit = db.query(Part).filter_by(name="Unweighed Bit").one()
-            self.assertEqual(restored_bit.weight_g, 2.45)
+            up_bit = db.query(UserPart).filter_by(part_id=restored_bit.id).one()
+            self.assertEqual(up_bit.weight_g, 2.45)
             restored_t = db.query(Tournament).filter_by(name="Restored Cup").one()
             self.assertEqual(restored_t.placement, "1. Lik")
 
@@ -1203,14 +1213,14 @@ class BeybladeTrackerTests(unittest.TestCase):
         self.assertIn("Low Rush", r_wl_page.text)
         self.assertNotIn("Wizard Rod", r_wl_page.text)
 
-        # Marking a wishlisted part as owned automatically clears wishlist
+        # Marking a wishlisted part as owned automatically clears wishlist (in UserPart)
         with self.SessionTesting() as db:
             lr_id = db.query(Part).filter_by(name="Low Rush").one().id
         self.client.post(f"/parts/{lr_id}/toggle-owned")
         with self.SessionTesting() as db:
-            lr = db.get(Part, lr_id)
-            self.assertTrue(lr.owned)
-            self.assertFalse(lr.wishlist)
+            up_lr = db.query(UserPart).filter_by(part_id=lr_id).one()
+            self.assertTrue(up_lr.owned)
+            self.assertFalse(up_lr.wishlist)
 
         # Toggle wishlist directly on /parts/{id}/toggle-wishlist
         r_wl_tog = self.client.post(f"/parts/{lr_id}/toggle-wishlist")
@@ -1313,6 +1323,145 @@ class BeybladeTrackerTests(unittest.TestCase):
             restored_m = db.query(ClubMatch).one()
             self.assertEqual(restored_m.score_a, 4)
             self.assertTrue(restored_m.completed)
+
+    def test_multi_user_isolation_invite_register_admin_csrf_and_finish_sync(self) -> None:
+        # 1. CSRF Origin rejection on cross-site POST
+        r_csrf = self.client.post(
+            "/tournaments",
+            data={"name": "Evil Cup", "event_date": "2026-12-06"},
+            headers={"Origin": "https://evil.example", "Host": "testserver"},
+        )
+        self.assertEqual(r_csrf.status_code, 403)
+
+        # 2. Manual score edit clears mismatched phantom finishes
+        tid_sync = int(
+            self.client.post(
+                "/tournaments",
+                data={"name": "Sync Cup", "event_date": "2026-12-06"},
+                follow_redirects=False,
+            ).headers["location"].rsplit("/", 1)[-1]
+        )
+        self.client.post(
+            f"/tournaments/{tid_sync}/combos",
+            data={"line_type": "BX_UX", "blade_name": "Wizard Rod", "ratchet_name": "9-60", "bit_name": "Ball"},
+        )
+        self.client.post(f"/tournaments/{tid_sync}/rounds", data={"label": "R1", "result": "win"})
+        with self.SessionTesting() as db:
+            cid = db.query(DeckCombo).filter_by(tournament_id=tid_sync).one().id
+            rid = db.query(Round).filter_by(tournament_id=tid_sync).one().id
+        # Record +3 Xtreme, then overwrite score manually to 1 -> xtreme_taken must reset to 0
+        self.client.post(
+            f"/tournaments/{tid_sync}/scores/finish",
+            data={"round_id": str(rid), "combo_id": str(cid), "side": "taken", "finish_type": "xtreme", "delta": "1"},
+        )
+        self.client.post(
+            f"/tournaments/{tid_sync}/scores",
+            data={"round_id": str(rid), "combo_id": str(cid), "field": "taken", "value": "1"},
+        )
+        with self.SessionTesting() as db:
+            sc = db.query(RoundScore).filter_by(round_id=rid, deck_combo_id=cid).one()
+            self.assertEqual(sc.taken, 1)
+            self.assertEqual(sc.xtreme_taken, 0)
+
+        # 3. Enable Multi-User Auth (APP_PASSWORD + INVITE_CODE)
+        with patch.object(core_module, "APP_PASSWORD", "adminpass"), patch.object(core_module, "INVITE_CODE", "BXCLUB26"):
+            # Admin logs in -> existing Sync Cup & Wizard Rod (35.4g) belong to Admin!
+            admin_client = TestClient(main_module.app)
+            friend_client = TestClient(main_module.app)
+            try:
+                r_adm_login = admin_client.post(
+                    "/login",
+                    data={"username": "admin", "password": "adminpass"},
+                    follow_redirects=False,
+                )
+                self.assertEqual(r_adm_login.status_code, 303)
+                self.assertIn("Sync Cup", admin_client.get("/").text)
+
+                # Friend tries wrong invite code -> rejected
+                r_bad_inv = friend_client.post(
+                    "/register",
+                    data={
+                        "invite_code": "WRONG",
+                        "username": "mehmet",
+                        "display_name": "Mehmet",
+                        "password": "password123",
+                    },
+                    follow_redirects=True,
+                )
+                self.assertIn("Davet kodu geçersiz", r_bad_inv.text)
+
+                # Friend registers with valid invite code -> auto logged in
+                r_reg = friend_client.post(
+                    "/register",
+                    data={
+                        "invite_code": "BXCLUB26",
+                        "username": "mehmet",
+                        "display_name": "Mehmet",
+                        "tag": "MHM",
+                        "color": "#00D4FF",
+                        "password": "password123",
+                    },
+                    follow_redirects=False,
+                )
+                self.assertEqual(r_reg.status_code, 303)
+
+                # Isolation: Friend does NOT see Admin's Sync Cup and gets 404 on Admin's tournament
+                self.assertNotIn("Sync Cup", friend_client.get("/").text)
+                self.assertEqual(friend_client.get(f"/tournaments/{tid_sync}").status_code, 404)
+
+                # Isolation: Friend weighs their OWN Wizard Rod at 35.12g; Admin keeps 35.40g!
+                with self.SessionTesting() as db:
+                    wr_id = db.query(Part).filter_by(name="Wizard Rod").one().id
+                friend_client.post(f"/parts/{wr_id}/toggle-owned")
+                friend_client.post(f"/parts/{wr_id}/weight", data={"weight_g": "35.12"})
+
+                self.assertIn("35.12", friend_client.get("/parts", params={"q": "Wizard Rod"}).text)
+                self.assertIn("35.40", admin_client.get("/parts", params={"q": "Wizard Rod"}).text)
+
+                # Friend creates own tournament -> both appear in shared Club League!
+                friend_client.post(
+                    "/tournaments",
+                    data={"name": "Mehmet Open", "event_date": "2026-12-06"},
+                    follow_redirects=False,
+                )
+                self.assertNotIn("Mehmet Open", admin_client.get("/").text)
+                league_html = admin_client.get("/league").text
+                self.assertIn("Mehmet", league_html)
+                self.assertIn("Admin", league_html)
+
+                # Non-admin blocked from /admin (403); Admin creates a 3rd user & toggles active
+                self.assertEqual(friend_client.get("/admin").status_code, 403)
+                self.assertEqual(admin_client.get("/admin").status_code, 200)
+                admin_client.post(
+                    "/admin/users",
+                    data={
+                        "username": "can",
+                        "display_name": "Can",
+                        "password": "canpassword",
+                    },
+                    follow_redirects=False,
+                )
+                with self.SessionTesting() as db:
+                    mehmet_u = db.query(User).filter_by(username="mehmet").one()
+                    mehmet_uid = mehmet_u.id
+                    self.assertIsNotNone(db.query(User).filter_by(username="can").one())
+
+                # Friend updates own profile & password on /account
+                r_acc = friend_client.post(
+                    "/account/profile",
+                    data={"display_name": "Mehmet X", "tag": "MHX", "color": "#FF6B00"},
+                    follow_redirects=True,
+                )
+                self.assertIn("Mehmet X", r_acc.text)
+
+                # Admin deactivates Mehmet -> Mehmet loses access immediately
+                admin_client.post(f"/admin/users/{mehmet_uid}/toggle-active", follow_redirects=False)
+                r_deact = friend_client.get("/", follow_redirects=False)
+                self.assertEqual(r_deact.status_code, 303)
+                self.assertEqual(r_deact.headers["location"], "/login")
+            finally:
+                admin_client.close()
+                friend_client.close()
 
 
 if __name__ == "__main__":

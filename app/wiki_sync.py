@@ -128,7 +128,7 @@ def sync_parts_from_wiki(db: Session) -> dict[str, int]:
     total_inserted = 0
     images_updated = 0
 
-    with httpx.Client(headers=HEADERS) as client:
+    with httpx.Client(headers=HEADERS, follow_redirects=True) as client:
         for prefix, category in PREFIX_MAP.items():
             titles = fetch_pages_by_prefix(client, prefix)
 

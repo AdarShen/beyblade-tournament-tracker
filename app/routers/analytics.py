@@ -24,6 +24,7 @@ from app.models import (
     RoundScore,
     SparringSession,
     Tournament,
+    User,
 )
 
 router = APIRouter()
@@ -79,23 +80,33 @@ def analytics_page(
     category: str = "blade",
     tournament_id: str = "",
     player_id: str = "",
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     players = db.execute(select(Player).order_by(Player.name.asc())).scalars().all()
     selected_pid: Optional[int] = int(player_id) if player_id.isdigit() else None
+    up_map = core.get_user_parts_map(db, current_user.id)
 
-    all_t_stmt = select(Tournament).order_by(Tournament.event_date.desc(), Tournament.id.desc())
+    all_t_stmt = (
+        select(Tournament)
+        .where(Tournament.user_id == current_user.id)
+        .order_by(Tournament.event_date.desc(), Tournament.id.desc())
+    )
     if selected_pid is not None:
         all_t_stmt = all_t_stmt.where(Tournament.player_id == selected_pid)
     all_tournaments = db.execute(all_t_stmt).scalars().all()
 
     selected_tid: Optional[int] = int(tournament_id) if tournament_id.isdigit() else None
 
-    stmt = select(Tournament).options(
-        selectinload(Tournament.combos)
-        .selectinload(DeckCombo.parts)
-        .selectinload(DeckComboPart.part),
-        selectinload(Tournament.rounds).selectinload(Round.scores),
+    stmt = (
+        select(Tournament)
+        .where(Tournament.user_id == current_user.id)
+        .options(
+            selectinload(Tournament.combos)
+            .selectinload(DeckCombo.parts)
+            .selectinload(DeckComboPart.part),
+            selectinload(Tournament.rounds).selectinload(Round.scores),
+        )
     )
     if selected_tid is not None:
         stmt = stmt.where(Tournament.id == selected_tid)
@@ -178,7 +189,7 @@ def analytics_page(
                         "neg_rounds": 0,
                         "taken": 0,
                         "given": 0,
-                        "weight": core.compute_combo_weight(combo)["total"],
+                        "weight": core.compute_combo_weight(combo, up_map)["total"],
                         "finishes_raw": _empty_finish_bucket(),
                     },
                 )
@@ -195,6 +206,7 @@ def analytics_page(
                     p = dp.part
                     if not p:
                         continue
+                    up = up_map.get(p.id)
                     p_entry = part_acc.setdefault(
                         p.id,
                         {
@@ -202,9 +214,9 @@ def analytics_page(
                             "name": p.name,
                             "category": p.category,
                             "category_label": core.CATEGORY_LABELS.get(p.category, p.category),
-                            "weight_g": p.weight_g,
+                            "weight_g": up.weight_g if up is not None else None,
                             "image_url": p.image_url,
-                            "owned": p.owned,
+                            "owned": bool(up.owned) if up is not None else False,
                             "tournaments": set(),
                             "combos": set(),
                             "active_rounds": 0,
@@ -390,11 +402,19 @@ def analytics_page(
 
 
 @router.get("/export/json")
-def export_backup_json(db: Session = Depends(get_db)):
-    parts = db.execute(select(Part).order_by(Part.category.asc(), Part.name.asc())).scalars().all()
+def export_backup_json(
+    current_user: User = Depends(core.get_current_user),
+    db: Session = Depends(get_db),
+):
+    parts = core.get_effective_parts(db, current_user.id)
+    parts.sort(key=lambda p: (p.category, p.name.lower()))
     players = db.execute(select(Player).order_by(Player.name.asc())).scalars().all()
     sparring_sessions = (
-        db.execute(select(SparringSession).order_by(SparringSession.created_at.desc(), SparringSession.id.desc()))
+        db.execute(
+            select(SparringSession)
+            .where(SparringSession.user_id == current_user.id)
+            .order_by(SparringSession.created_at.desc(), SparringSession.id.desc())
+        )
         .scalars()
         .all()
     )
@@ -413,6 +433,7 @@ def export_backup_json(db: Session = Depends(get_db)):
     tournaments = (
         db.execute(
             select(Tournament)
+            .where(Tournament.user_id == current_user.id)
             .options(
                 selectinload(Tournament.player),
                 selectinload(Tournament.combos)
@@ -565,10 +586,14 @@ def export_backup_json(db: Session = Depends(get_db)):
 
 
 @router.get("/export/csv")
-def export_scores_csv(db: Session = Depends(get_db)):
+def export_scores_csv(
+    current_user: User = Depends(core.get_current_user),
+    db: Session = Depends(get_db),
+):
     tournaments = (
         db.execute(
             select(Tournament)
+            .where(Tournament.user_id == current_user.id)
             .options(
                 selectinload(Tournament.combos),
                 selectinload(Tournament.rounds).selectinload(Round.scores),
@@ -646,6 +671,7 @@ def export_scores_csv(db: Session = Depends(get_db)):
 async def import_backup_json(
     backup_file: UploadFile = File(...),
     include_tournaments: Optional[str] = Form(None),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     raw_bytes = await backup_file.read()
@@ -695,14 +721,15 @@ async def import_backup_json(
         existing = existing_parts.get(key)
         if existing is not None:
             changed = False
-            if "owned" in item and bool(item["owned"]) != existing.owned:
-                existing.owned = bool(item["owned"])
+            up = core.upsert_user_part(db, current_user.id, existing.id)
+            if "owned" in item and bool(item["owned"]) != up.owned:
+                up.owned = bool(item["owned"])
                 changed = True
-            if "wishlist" in item and bool(item["wishlist"]) != existing.wishlist:
-                existing.wishlist = bool(item["wishlist"])
+            if "wishlist" in item and bool(item["wishlist"]) != up.wishlist:
+                up.wishlist = bool(item["wishlist"])
                 changed = True
-            if weight_val is not None and existing.weight_g != weight_val:
-                existing.weight_g = weight_val
+            if weight_val is not None and up.weight_g != weight_val:
+                up.weight_g = weight_val
                 changed = True
             if img_raw and not existing.image_url:
                 existing.image_url = img_raw
@@ -714,15 +741,24 @@ async def import_backup_json(
                 name=name,
                 category=cat,
                 line=item.get("line") if item.get("line") in {"BX", "UX", "CX", "UNKNOWN"} else "UNKNOWN",
-                weight_g=weight_val,
-                owned=bool(item.get("owned", False)),
-                wishlist=bool(item.get("wishlist", False)),
+                weight_g=None,
+                owned=False,
+                wishlist=False,
                 source=(item.get("source") or "import")[:32],
                 wiki_title=(item.get("wiki_title") or None),
                 image_url=img_raw,
             )
             db.add(new_part)
             db.flush()
+            core.upsert_user_part(
+                db,
+                current_user.id,
+                new_part.id,
+                owned=bool(item.get("owned", False)),
+                wishlist=bool(item.get("wishlist", False)),
+                weight_g=weight_val,
+                set_weight=True,
+            )
             existing_parts[key] = new_part
             parts_by_lower_name.setdefault(name.lower(), new_part)
             parts_created += 1
@@ -753,7 +789,7 @@ async def import_backup_json(
     if include_tournaments == "1":
         existing_tourneys = {
             (t.name.lower(), t.event_date.isoformat())
-            for t in db.execute(select(Tournament)).scalars().all()
+            for t in db.execute(select(Tournament).where(Tournament.user_id == current_user.id)).scalars().all()
         }
         role_default_cat = {
             "blade": "blade",
@@ -794,6 +830,7 @@ async def import_backup_json(
                 linked_player_id = pl_obj.id
 
             new_t = Tournament(
+                user_id=current_user.id,
                 player_id=linked_player_id,
                 name=t_name,
                 event_date=t_date,
@@ -889,7 +926,7 @@ async def import_backup_json(
                 sp.b_burst,
                 sp.b_xtreme,
             )
-            for sp in db.execute(select(SparringSession)).scalars().all()
+            for sp in db.execute(select(SparringSession).where(SparringSession.user_id == current_user.id)).scalars().all()
         }
         for sp_item in payload.get("sparring_sessions") or []:
             if not isinstance(sp_item, dict):
@@ -913,6 +950,7 @@ async def import_backup_json(
                 continue
             db.add(
                 SparringSession(
+                    user_id=current_user.id,
                     combo_a=ca,
                     combo_b=cb,
                     notes=(sp_item.get("notes") or None),

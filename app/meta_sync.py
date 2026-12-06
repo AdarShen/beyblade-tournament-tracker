@@ -4,6 +4,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+import app.core as core
 from app.models import MetaCombo, MetaSyncInfo, utcnow_naive
 
 BEYWATCH_BASE = "https://beywatch.gg"
@@ -11,17 +12,19 @@ BEYWATCH_COMBOS_URL = f"{BEYWATCH_BASE}/combos/__data.json"
 HEADERS = {"User-Agent": "BeybladeTournamentTracker/1.0 (personal meta sync)"}
 
 
-def decode_sveltekit_devalue(arr: list[Any], idx: int = 0) -> Any:
+def decode_sveltekit_devalue(arr: list[Any], idx: int = 0, _depth: int = 0) -> Any:
     """SvelteKit __data.json devalue dizisini standart Python nesnelerine cozer."""
+    if _depth > 32 or not (0 <= idx < len(arr)):
+        return None
     val = arr[idx]
     if isinstance(val, dict):
         return {
-            k: decode_sveltekit_devalue(arr, v) if isinstance(v, int) and 0 <= v < len(arr) else None
+            k: decode_sveltekit_devalue(arr, v, _depth + 1) if isinstance(v, int) and 0 <= v < len(arr) else None
             for k, v in val.items()
         }
     if isinstance(val, list):
         return [
-            decode_sveltekit_devalue(arr, v) if isinstance(v, int) and 0 <= v < len(arr) else None
+            decode_sveltekit_devalue(arr, v, _depth + 1) if isinstance(v, int) and 0 <= v < len(arr) else None
             for v in val
         ]
     return val
@@ -64,6 +67,8 @@ def parse_beywatch_payload(raw_json: dict[str, Any]) -> tuple[dict[str, Any], li
 
         raw_img = blade.get("image") or lockchip.get("image") or ""
         image_url = f"{BEYWATCH_BASE}{raw_img}" if isinstance(raw_img, str) and raw_img.startswith("/") else (raw_img or None)
+        if image_url and not core.is_safe_http_url(image_url):
+            image_url = None
 
         games = int(row.get("games") or 0)
         wins = int(row.get("wins") or 0)

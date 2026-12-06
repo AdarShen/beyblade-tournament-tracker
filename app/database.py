@@ -1,6 +1,6 @@
 import os
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 load_dotenv()
@@ -27,6 +27,21 @@ engine = create_engine(
     pool_pre_ping=True,
     pool_recycle=300,
 )
+
+if DATABASE_URL.startswith("sqlite"):
+
+    @event.listens_for(engine, "connect")
+    def _set_sqlite_pragmas(dbapi_conn, _conn_record) -> None:
+        cursor = dbapi_conn.cursor()
+        try:
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=5000")
+            if ":memory:" not in DATABASE_URL:
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA synchronous=NORMAL")
+        finally:
+            cursor.close()
+
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
@@ -82,6 +97,21 @@ def run_migrations() -> None:
         if "player_id" not in t_cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE tournaments ADD COLUMN player_id INTEGER REFERENCES players(id)"))
+        if "user_id" not in t_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE tournaments ADD COLUMN user_id INTEGER REFERENCES users(id)"))
+
+    if "sparring_sessions" in table_names:
+        s_cols = {col["name"] for col in insp.get_columns("sparring_sessions")}
+        if "user_id" not in s_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE sparring_sessions ADD COLUMN user_id INTEGER REFERENCES users(id)"))
+
+    if "players" in table_names:
+        p_cols = {col["name"] for col in insp.get_columns("players")}
+        if "user_id" not in p_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE players ADD COLUMN user_id INTEGER REFERENCES users(id)"))
 
 
 def get_db():

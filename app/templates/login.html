@@ -16,10 +16,20 @@
             {{ error }}
         </div>
         {% endif %}
-        <form action="/login" method="post" class="space-y-4">
+        {% if msg %}
+        <div class="mb-4 px-3 py-2 border border-th-border bg-th-surface2 text-th-pos text-xs">
+            {{ msg }}
+        </div>
+        {% endif %}
+        <form action="/login" method="post" class="space-y-3.5">
+            <div>
+                <label class="block font-mono text-[11px] uppercase tracking-wider text-th-muted mb-1">Kullanıcı Adı</label>
+                <input type="text" name="username" value="{{ default_username or 'admin' }}" autocomplete="username" required
+                    class="w-full rounded-[2px] bg-th-bg border border-th-border px-3 py-2 text-sm text-th-text focus:outline-none focus:border-th-accent" />
+            </div>
             <div>
                 <label class="block font-mono text-[11px] uppercase tracking-wider text-th-muted mb-1">Şifre</label>
-                <input type="password" name="password" required autofocus
+                <input type="password" name="password" autocomplete="current-password" required autofocus
                     class="w-full rounded-[2px] bg-th-bg border border-th-border px-3 py-2 text-sm text-th-text focus:outline-none focus:border-th-accent" />
             </div>
             <button type="submit"
@@ -27,6 +37,11 @@
                 Giriş Yap
             </button>
         </form>
+        {% if can_register %}
+        <div class="mt-4 pt-3 border-t border-th-border2 text-center font-mono text-xs text-th-muted">
+            Davet kodun var mı? <a href="/register" class="text-th-accent hover:underline font-semibold">Kayıt Ol</a>
+        </div>
+        {% endif %}
     </div>
 </body>
 </html>

@@ -3,6 +3,7 @@ module.exports = {
   content: [
     "./app/templates/**/*.html",
     "./app/routers/**/*.py",
+    "./app/static/tournament.js",
     "./app/core.py"
   ],
   theme: {

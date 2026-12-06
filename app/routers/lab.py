@@ -16,6 +16,7 @@ from app.models import (
     Part,
     Player,
     Tournament,
+    User,
 )
 from app.routers.meta import (
     PartMatcher,
@@ -31,10 +32,13 @@ def _sig_key(part_ids: list[int] | set[int] | frozenset[int]) -> str:
     return ",".join(str(i) for i in sorted(set(part_ids)))
 
 
-def _build_part_personal_stats(db: Session) -> dict[str, dict]:
+def _build_part_personal_stats(db: Session, user_id: int) -> dict[str, dict]:
     combos = (
         db.execute(
-            select(DeckCombo).options(
+            select(DeckCombo)
+            .join(Tournament, Tournament.id == DeckCombo.tournament_id)
+            .where(Tournament.user_id == user_id)
+            .options(
                 selectinload(DeckCombo.parts),
                 selectinload(DeckCombo.scores),
             )
@@ -74,15 +78,16 @@ def combo_lab_page(
     request: Request,
     from_tournament: str = "",
     error: Optional[str] = None,
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
-    parts = db.execute(
-        select(Part).order_by(Part.owned.desc(), Part.name.asc())
-    ).scalars().all()
+    eff_parts = core.get_effective_parts(db, current_user.id)
+    eff_parts.sort(key=lambda p: (not p.owned, p.name.lower()))
     players = db.execute(select(Player).order_by(Player.name.asc())).scalars().all()
     tournaments = (
         db.execute(
             select(Tournament)
+            .where(Tournament.user_id == current_user.id)
             .options(
                 selectinload(Tournament.combos)
                 .selectinload(DeckCombo.parts)
@@ -105,16 +110,14 @@ def combo_lab_page(
             "owned": bool(p.owned),
             "image_url": p.image_url or "",
         }
-        for p in parts
+        for p in eff_parts
     ]
 
-    # Kisisel tam kombo istatistikleri (imza -> stats)
-    personal_raw = _build_personal_stats_by_part_sig(db)
+    personal_raw = _build_personal_stats_by_part_sig(db, current_user.id)
     personal_combos = {_sig_key(sig): stats for sig, stats in personal_raw.items()}
-    part_stats = _build_part_personal_stats(db)
+    part_stats = _build_part_personal_stats(db, current_user.id)
 
-    # WBO Meta imzalari (part_id imza -> meta ozeti) + Otomatik En Iyi 3on3
-    matcher = PartMatcher(parts)
+    matcher = PartMatcher(eff_parts)
     meta_rows = db.execute(select(MetaCombo).order_by(MetaCombo.rank.asc())).scalars().all()
     meta_by_sig: dict[str, dict] = {}
     evaluated_for_rec: list[dict] = []
@@ -165,7 +168,6 @@ def combo_lab_page(
         for item in rec_items[:3]
     ]
 
-    # Opsiyonel: mevcut turnuvadan 3 slotu doldur
     initial_slots = [
         {"line_type": "BX_UX", "parts": {}},
         {"line_type": "BX_UX", "parts": {}},
@@ -208,6 +210,7 @@ async def lab_create_tournament(
     event_date: str = Form(""),
     format_type: str = Form("3on3"),
     player_id: str = Form(""),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     form = await request.form()
@@ -220,6 +223,8 @@ async def lab_create_tournament(
     pid: Optional[int] = int(player_id) if player_id.isdigit() else None
     if pid is not None and not db.get(Player, pid):
         pid = None
+    if pid is None and current_user.password_hash:
+        pid = core.ensure_player_for_user(db, current_user).id
 
     resolved_slots: list[tuple[str, list[tuple[str, Part]]]] = []
     for idx in (1, 2, 3):
@@ -262,6 +267,7 @@ async def lab_create_tournament(
         )
 
     t = Tournament(
+        user_id=current_user.id,
         player_id=pid,
         name=cleaned_name[:150],
         event_date=parsed_date,

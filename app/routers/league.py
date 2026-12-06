@@ -19,6 +19,7 @@ from app.models import (
     Player,
     Round,
     Tournament,
+    User,
 )
 
 router = APIRouter()
@@ -235,9 +236,22 @@ def league_page(
     request: Request,
     sort: str = "wins",
     msg: Optional[str] = None,
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
+    # Sifre korumali aktif hesaplarin otomatik kulup profili olsun
+    real_users = (
+        db.execute(select(User).where(User.password_hash != "", User.is_active.is_(True)))
+        .scalars()
+        .all()
+    )
+    if real_users:
+        for u in real_users:
+            core.ensure_player_for_user(db, u)
+        db.commit()
+
     players = db.execute(select(Player).order_by(Player.name.asc())).scalars().all()
+    player_id_by_user_id = {p.user_id: p.id for p in players if p.user_id is not None}
     tournaments = (
         db.execute(
             select(Tournament)
@@ -322,11 +336,15 @@ def league_page(
             if t.player:
                 cc["players"].add(t.player.name)
 
-        if t.player_id is None or t.player_id not in stats_by_pid:
+        resolved_pid = t.player_id
+        if resolved_pid is None and t.user_id is not None:
+            resolved_pid = player_id_by_user_id.get(t.user_id)
+
+        if resolved_pid is None or resolved_pid not in stats_by_pid:
             unassigned_count += 1
             continue
 
-        entry = stats_by_pid[t.player_id]
+        entry = stats_by_pid[resolved_pid]
         entry["tournaments"] += 1
         entry["rounds"] += len(t.rounds)
         entry["wins"] += t_wins

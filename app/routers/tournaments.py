@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 import app.core as core
 from app.database import get_db
-from app.models import DeckCombo, DeckComboPart, Part, Player, Round, RoundScore, Tournament
+from app.models import DeckCombo, DeckComboPart, Part, Player, Round, RoundScore, Tournament, User, UserPart
 
 router = APIRouter()
 
@@ -20,6 +20,7 @@ def home(
     q: str = "",
     fmt: str = "",
     player_id: str = "",
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     players = db.execute(select(Player).order_by(Player.name.asc())).scalars().all()
@@ -28,6 +29,7 @@ def home(
     tournaments = (
         db.execute(
             select(Tournament)
+            .where(Tournament.user_id == current_user.id)
             .options(
                 selectinload(Tournament.player),
                 selectinload(Tournament.combos)
@@ -99,12 +101,12 @@ def home(
             func.coalesce(func.sum(RoundScore.taken), 0).label("total_taken"),
             func.coalesce(func.sum(RoundScore.given), 0).label("total_given"),
         )
+        .join(Tournament, Tournament.id == DeckCombo.tournament_id)
         .outerjoin(RoundScore, RoundScore.deck_combo_id == DeckCombo.id)
+        .where(Tournament.user_id == current_user.id)
     )
     if selected_pid is not None:
-        combo_stmt = combo_stmt.join(Tournament, Tournament.id == DeckCombo.tournament_id).where(
-            Tournament.player_id == selected_pid
-        )
+        combo_stmt = combo_stmt.where(Tournament.player_id == selected_pid)
     combo_stats_rows = db.execute(
         combo_stmt
         .group_by(DeckCombo.display_name)
@@ -143,7 +145,9 @@ def home(
     }
 
     total_parts = db.execute(select(func.count(Part.id))).scalar_one()
-    owned_parts = db.execute(select(func.count(Part.id)).where(Part.owned.is_(True))).scalar_one()
+    owned_parts = db.execute(
+        select(func.count(UserPart.id)).where(UserPart.user_id == current_user.id, UserPart.owned.is_(True))
+    ).scalar_one()
 
     return core.templates.TemplateResponse(
         request=request,
@@ -174,6 +178,7 @@ def create_tournament(
     placement: str = Form(""),
     notes: str = Form(""),
     player_id: str = Form(""),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     cleaned_name = name.strip()
@@ -189,8 +194,11 @@ def create_tournament(
         p = db.get(Player, int(player_id.strip()))
         if p:
             resolved_pid = p.id
+    elif current_user.password_hash:
+        resolved_pid = core.ensure_player_for_user(db, current_user).id
 
     t = Tournament(
+        user_id=current_user.id,
         player_id=resolved_pid,
         name=cleaned_name,
         event_date=parsed_date,
@@ -213,10 +221,11 @@ def edit_tournament(
     placement: str = Form(""),
     notes: str = Form(""),
     player_id: str = Form(""),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     t = db.get(Tournament, tournament_id)
-    if not t:
+    if not t or t.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
 
     cleaned_name = name.strip()
@@ -244,9 +253,13 @@ def edit_tournament(
 
 
 @router.post("/tournaments/{tournament_id}/delete")
-def delete_tournament(tournament_id: int, db: Session = Depends(get_db)):
+def delete_tournament(
+    tournament_id: int,
+    current_user: User = Depends(core.get_current_user),
+    db: Session = Depends(get_db),
+):
     t = db.get(Tournament, tournament_id)
-    if t:
+    if t and t.user_id == current_user.id:
         db.delete(t)
         db.commit()
     return RedirectResponse(url="/", status_code=303)
@@ -257,11 +270,12 @@ def tournament_detail(
     tournament_id: int,
     request: Request,
     error: Optional[str] = None,
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     tournament = db.execute(
         select(Tournament)
-        .where(Tournament.id == tournament_id)
+        .where(Tournament.id == tournament_id, Tournament.user_id == current_user.id)
         .options(
             selectinload(Tournament.player),
             selectinload(Tournament.combos)
@@ -274,12 +288,13 @@ def tournament_detail(
     if not tournament:
         raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
 
+    up_map = core.get_user_parts_map(db, current_user.id)
     score_map: dict[tuple[int, int], RoundScore] = {}
     round_totals: dict[int, dict[str, int]] = {}
     combo_totals: dict[int, dict[str, int]] = {
         c.id: {"taken": 0, "given": 0, "diff": 0} for c in tournament.combos
     }
-    combo_weights: dict[int, dict] = {c.id: core.compute_combo_weight(c) for c in tournament.combos}
+    combo_weights: dict[int, dict] = {c.id: core.compute_combo_weight(c, up_map) for c in tournament.combos}
 
     for r in tournament.rounds:
         r_taken = 0
@@ -327,7 +342,7 @@ def tournament_detail(
             {
                 "role": dp.role,
                 "name": dp.part.name,
-                "weight_g": dp.part.weight_g,
+                "weight_g": up_map[dp.part.id].weight_g if dp.part.id in up_map else None,
                 "image_url": dp.part.image_url,
             }
             for dp in c.parts
@@ -345,7 +360,7 @@ def tournament_detail(
     copyable_tournaments = (
         db.execute(
             select(Tournament)
-            .where(Tournament.id != tournament_id)
+            .where(Tournament.id != tournament_id, Tournament.user_id == current_user.id)
             .options(selectinload(Tournament.combos))
             .order_by(Tournament.event_date.desc(), Tournament.id.desc())
         )
@@ -355,7 +370,7 @@ def tournament_detail(
     copyable_tournaments = [t for t in copyable_tournaments if len(t.combos) > 0]
 
     players = db.execute(select(Player).order_by(Player.name.asc())).scalars().all()
-    all_parts = db.execute(select(Part).order_by(Part.name.asc())).scalars().all()
+    all_parts = core.get_effective_parts(db, current_user.id)
     parts_meta = [
         {
             "name": p.name,
@@ -430,18 +445,19 @@ def tournament_detail(
 def copy_deck_from_tournament(
     tournament_id: int,
     source_tournament_id: int = Form(...),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     if source_tournament_id == tournament_id:
         return core.redirect_with_error(tournament_id, "Aynı turnuvadan deste kopyalanamaz.")
 
     target = db.get(Tournament, tournament_id)
-    if not target:
+    if not target or target.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
 
     source = db.execute(
         select(Tournament)
-        .where(Tournament.id == source_tournament_id)
+        .where(Tournament.id == source_tournament_id, Tournament.user_id == current_user.id)
         .options(selectinload(Tournament.combos).selectinload(DeckCombo.parts))
     ).scalar_one_or_none()
     if not source or not source.combos:
@@ -484,10 +500,11 @@ def add_combo(
     assist_blade_name: str = Form(""),
     ratchet_name: str = Form(""),
     bit_name: str = Form(""),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     tournament = db.get(Tournament, tournament_id)
-    if not tournament:
+    if not tournament or tournament.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
 
     selected_parts, err_msg = core.resolve_combo_parts(
@@ -542,8 +559,12 @@ def edit_combo(
     assist_blade_name: str = Form(""),
     ratchet_name: str = Form(""),
     bit_name: str = Form(""),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
+    t = db.get(Tournament, tournament_id)
+    if not t or t.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
     combo = db.execute(
         select(DeckCombo)
         .where(DeckCombo.id == combo_id, DeckCombo.tournament_id == tournament_id)
@@ -585,10 +606,14 @@ def move_combo(
     tournament_id: int,
     combo_id: int,
     direction: str = Form(...),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     if direction not in {"up", "down"}:
         raise HTTPException(status_code=400, detail="Geçersiz yön.")
+    t = db.get(Tournament, tournament_id)
+    if not t or t.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
 
     combos = (
         db.execute(
@@ -618,7 +643,15 @@ def move_combo(
 
 
 @router.post("/tournaments/{tournament_id}/combos/{combo_id}/delete")
-def delete_combo(tournament_id: int, combo_id: int, db: Session = Depends(get_db)):
+def delete_combo(
+    tournament_id: int,
+    combo_id: int,
+    current_user: User = Depends(core.get_current_user),
+    db: Session = Depends(get_db),
+):
+    t = db.get(Tournament, tournament_id)
+    if not t or t.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
     combo = db.get(DeckCombo, combo_id)
     if combo and combo.tournament_id == tournament_id:
         db.delete(combo)
@@ -632,10 +665,11 @@ def add_round(
     label: str = Form(...),
     result: str = Form("win"),
     opponent: str = Form(""),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     tournament = db.get(Tournament, tournament_id)
-    if not tournament:
+    if not tournament or tournament.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
 
     next_order = (
@@ -660,7 +694,15 @@ def add_round(
 
 
 @router.post("/tournaments/{tournament_id}/rounds/{round_id}/toggle", response_class=HTMLResponse)
-def toggle_round_result(tournament_id: int, round_id: int, db: Session = Depends(get_db)):
+def toggle_round_result(
+    tournament_id: int,
+    round_id: int,
+    current_user: User = Depends(core.get_current_user),
+    db: Session = Depends(get_db),
+):
+    t = db.get(Tournament, tournament_id)
+    if not t or t.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
     r = db.get(Round, round_id)
     if not r or r.tournament_id != tournament_id:
         raise HTTPException(status_code=404, detail="Tur bulunamadı.")
@@ -712,8 +754,12 @@ def edit_round(
     round_id: int,
     label: str = Form(...),
     opponent: str = Form(""),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
+    t = db.get(Tournament, tournament_id)
+    if not t or t.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
     r = db.get(Round, round_id)
     if not r or r.tournament_id != tournament_id:
         raise HTTPException(status_code=404, detail="Tur bulunamadı.")
@@ -729,7 +775,15 @@ def edit_round(
 
 
 @router.post("/tournaments/{tournament_id}/rounds/{round_id}/delete")
-def delete_round(tournament_id: int, round_id: int, db: Session = Depends(get_db)):
+def delete_round(
+    tournament_id: int,
+    round_id: int,
+    current_user: User = Depends(core.get_current_user),
+    db: Session = Depends(get_db),
+):
+    t = db.get(Tournament, tournament_id)
+    if not t or t.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
     r = db.get(Round, round_id)
     if r and r.tournament_id == tournament_id:
         db.delete(r)
@@ -805,10 +859,15 @@ def update_score(
     combo_id: int = Form(...),
     field: str = Form(...),
     value: str = Form("0"),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     if field not in {"taken", "given"}:
         raise HTTPException(status_code=400, detail="Geçersiz alan.")
+
+    t = db.get(Tournament, tournament_id)
+    if not t or t.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
 
     round_obj = db.get(Round, round_id)
     combo_obj = db.get(DeckCombo, combo_id)
@@ -822,7 +881,7 @@ def update_score(
 
     cleaned = value.strip()
     numeric_val = int(cleaned) if cleaned.isdigit() else 0
-    numeric_val = max(0, numeric_val)
+    numeric_val = min(999, max(0, numeric_val))
 
     score = db.execute(
         select(RoundScore).where(
@@ -836,7 +895,8 @@ def update_score(
         db.add(score)
 
     setattr(score, field, numeric_val)
-    if numeric_val == 0:
+    finish_sum = sum((getattr(score, f"{ft}_{field}") or 0) * pts for ft, pts in FINISH_POINTS.items())
+    if numeric_val != finish_sum:
         for ft in FINISH_POINTS:
             setattr(score, f"{ft}_{field}", 0)
     db.commit()
@@ -874,6 +934,7 @@ def update_score_finish(
     side: str = Form(...),
     finish_type: str = Form(...),
     delta: int = Form(1),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     if side not in {"taken", "given"}:
@@ -882,6 +943,10 @@ def update_score_finish(
         raise HTTPException(status_code=400, detail="Geçersiz finish tipi.")
     if delta not in {-1, 1}:
         raise HTTPException(status_code=400, detail="Geçersiz delta.")
+
+    t = db.get(Tournament, tournament_id)
+    if not t or t.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Turnuva bulunamadı.")
 
     round_obj = db.get(Round, round_id)
     combo_obj = db.get(DeckCombo, combo_id)

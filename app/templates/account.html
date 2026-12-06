@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Hesabım | BX // LEDGER{% endblock %}
+
+{% block content %}
+{% if msg %}
+<div class="mb-5 px-3.5 py-2.5 rounded-[2px] bg-th-surface border border-th-border text-th-pos text-sm">{{ msg }}</div>
+{% endif %}
+{% if error %}
+<div class="mb-5 px-3.5 py-2.5 rounded-[2px] bg-th-neg-bg border border-th-neg-border text-th-neg text-sm">{{ error }}</div>
+{% endif %}
+
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 mb-5 border-b border-th-border">
+    <div>
+        <h1 class="text-xl font-bold tracking-tight text-th-text">Hesap & Profil</h1>
+        <p class="font-mono text-xs text-th-muted mt-1">
+            @{{ user.username }} {% if user.is_admin %}· Yönetici (Admin){% else %}· Kulüp Üyesi{% endif %}
+        </p>
+    </div>
+    {% if user.is_admin %}
+    <a href="/admin" class="px-3 py-1.5 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 font-mono text-xs text-th-accent transition">
+        Yönetici Paneli →
+    </a>
+    {% endif %}
+</div>
+
+<div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+    <section class="bg-th-surface border border-th-border rounded-[3px]">
+        <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2">
+            <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Profil Bilgileri</h2>
+        </div>
+        <form action="/account/profile" method="post" class="p-4 space-y-3">
+            <div>
+                <label class="block text-xs font-medium text-th-muted mb-1">Görünen Ad (Kulüp Liginde görünür)</label>
+                <input type="text" name="display_name" required value="{{ user.display_name }}"
+                    class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-medium text-th-muted mb-1">Kısa Tag</label>
+                    <input type="text" name="tag" maxlength="6" value="{{ user.tag or '' }}"
+                        class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm font-mono uppercase text-th-text focus:border-th-accent focus:outline-none" />
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-th-muted mb-1">Kulüp Rengi</label>
+                    <input type="color" name="color" value="{{ user.color }}"
+                        class="w-full h-[38px] rounded-[2px] bg-th-surface border border-th-border p-1 cursor-pointer" />
+                </div>
+            </div>
+            <button type="submit"
+                class="w-full py-2 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold text-sm transition cursor-pointer">
+                Profili Kaydet
+            </button>
+        </form>
+    </section>
+
+    <section class="bg-th-surface border border-th-border rounded-[3px]">
+        <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2">
+            <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Şifre Değiştir</h2>
+        </div>
+        <form action="/account/password" method="post" class="p-4 space-y-3">
+            {% if user.password_hash %}
+            <div>
+                <label class="block text-xs font-medium text-th-muted mb-1">Mevcut Şifre</label>
+                <input type="password" name="current_password" required
+                    class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
+            </div>
+            {% endif %}
+            <div>
+                <label class="block text-xs font-medium text-th-muted mb-1">Yeni Şifre (en az 6 karakter)</label>
+                <input type="password" name="new_password" minlength="6" required
+                    class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
+            </div>
+            <button type="submit"
+                class="w-full py-2 rounded-[2px] border border-th-border bg-th-surface2 hover:bg-th-surface3 text-th-text font-semibold text-sm transition cursor-pointer">
+                Şifreyi Güncelle
+            </button>
+        </form>
+    </section>
+</div>
+{% endblock %}

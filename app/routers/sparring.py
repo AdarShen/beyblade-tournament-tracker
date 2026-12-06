@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 import app.core as core
 from app.database import get_db
-from app.models import DeckCombo, MetaCombo, SparringSession
+from app.models import DeckCombo, MetaCombo, SparringSession, Tournament, User
 
 router = APIRouter()
 
@@ -32,17 +32,31 @@ def _session_summary(s: SparringSession) -> dict:
 
 
 @router.get("/sparring", response_class=HTMLResponse)
-def sparring_page(request: Request, db: Session = Depends(get_db)):
+def sparring_page(
+    request: Request,
+    current_user: User = Depends(core.get_current_user),
+    db: Session = Depends(get_db),
+):
     sessions = (
-        db.execute(select(SparringSession).order_by(SparringSession.created_at.desc(), SparringSession.id.desc()))
+        db.execute(
+            select(SparringSession)
+            .where(SparringSession.user_id == current_user.id)
+            .order_by(SparringSession.created_at.desc(), SparringSession.id.desc())
+        )
         .scalars()
         .all()
     )
 
-    # Kombo onerileri: onceki turnuva kombolari + ilk 40 meta kombo
     own_combos = list(
         dict.fromkeys(
-            db.execute(select(DeckCombo.display_name).order_by(DeckCombo.id.desc())).scalars().all()
+            db.execute(
+                select(DeckCombo.display_name)
+                .join(Tournament, Tournament.id == DeckCombo.tournament_id)
+                .where(Tournament.user_id == current_user.id)
+                .order_by(DeckCombo.id.desc())
+            )
+            .scalars()
+            .all()
         )
     )
     meta_names = (
@@ -72,6 +86,7 @@ def create_sparring_session(
     combo_a: str = Form(...),
     combo_b: str = Form(...),
     notes: str = Form(""),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     a_clean = combo_a.strip()
@@ -80,6 +95,7 @@ def create_sparring_session(
         raise HTTPException(status_code=400, detail="İki kombo adı da zorunludur.")
 
     s = SparringSession(
+        user_id=current_user.id,
         combo_a=a_clean,
         combo_b=b_clean,
         notes=notes.strip() or None,
@@ -95,6 +111,7 @@ def update_sparring_finish(
     side: str = Form(...),
     finish_type: str = Form(...),
     delta: int = Form(1),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     if side not in {"a", "b"}:
@@ -105,7 +122,7 @@ def update_sparring_finish(
         raise HTTPException(status_code=400, detail="Geçersiz delta.")
 
     s = db.get(SparringSession, session_id)
-    if not s:
+    if not s or s.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Test seansı bulunamadı.")
 
     if finish_type == "reset":
@@ -129,9 +146,13 @@ def update_sparring_finish(
 
 
 @router.post("/sparring/{session_id}/delete")
-def delete_sparring_session(session_id: int, db: Session = Depends(get_db)):
+def delete_sparring_session(
+    session_id: int,
+    current_user: User = Depends(core.get_current_user),
+    db: Session = Depends(get_db),
+):
     s = db.get(SparringSession, session_id)
-    if s:
+    if s and s.user_id == current_user.id:
         db.delete(s)
         db.commit()
     return RedirectResponse(url="/sparring", status_code=303)

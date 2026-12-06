@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 import app.core as core
 from app.database import SessionLocal, get_db
-from app.models import DeckComboPart, Part, RoundScore
+from app.models import DeckCombo, DeckComboPart, Part, RoundScore, Tournament, User, UserPart
 from app.wiki_sync import sync_parts_from_wiki
 
 router = APIRouter()
@@ -89,33 +89,15 @@ def parts_catalog(
     unweighed: str = "",
     wishlist: str = "",
     msg: Optional[str] = None,
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
-    stmt = select(Part)
-    if q.strip():
-        stmt = stmt.where(Part.name.ilike(f"%{q.strip()}%"))
-    cat = category.strip()
-    if cat == "cx":
-        stmt = stmt.where(Part.category.in_(list(core.CX_CATEGORIES)))
-    elif cat == "bit":
-        stmt = stmt.where(Part.category.in_(["bit", "ratchet_bit"]))
-    elif cat:
-        stmt = stmt.where(Part.category == cat)
-    if owned_only == "1":
-        stmt = stmt.where(Part.owned.is_(True))
-    if unweighed == "1":
-        stmt = stmt.where(Part.weight_g.is_(None))
-    if wishlist == "1":
-        stmt = stmt.where(Part.wishlist.is_(True))
+    all_eff = core.get_effective_parts(db, current_user.id)
 
-    parts = db.execute(
-        stmt.order_by(Part.owned.desc(), Part.wishlist.desc(), Part.category.asc(), Part.name.asc())
-    ).scalars().all()
-    all_cat_rows = db.execute(select(Part.category, Part.owned, Part.weight_g, Part.wishlist)).all()
-    total_all = len(all_cat_rows)
-    total_owned = sum(1 for _, ow, _, _ in all_cat_rows if ow)
-    total_wishlist = sum(1 for _, _, _, wl in all_cat_rows if wl)
-    owned_weighed = sum(1 for _, ow, wg, _ in all_cat_rows if ow and wg is not None)
+    total_all = len(all_eff)
+    total_owned = sum(1 for p in all_eff if p.owned)
+    total_wishlist = sum(1 for p in all_eff if p.wishlist)
+    owned_weighed = sum(1 for p in all_eff if p.owned and p.weight_g is not None)
     owned_weigh_pct = round((owned_weighed / total_owned) * 100, 1) if total_owned > 0 else 0.0
 
     cat_counts: dict[str, dict[str, int]] = {
@@ -128,19 +110,39 @@ def parts_catalog(
     for c_key in core.CATEGORY_LABELS:
         cat_counts.setdefault(c_key, {"owned": 0, "total": 0})
 
-    for c_name, ow, _, _ in all_cat_rows:
-        if c_name in cat_counts:
-            cat_counts[c_name]["total"] += 1
-            if ow:
-                cat_counts[c_name]["owned"] += 1
-        if c_name == "ratchet_bit":
+    for p in all_eff:
+        if p.category in cat_counts:
+            cat_counts[p.category]["total"] += 1
+            if p.owned:
+                cat_counts[p.category]["owned"] += 1
+        if p.category == "ratchet_bit":
             cat_counts["bit"]["total"] += 1
-            if ow:
+            if p.owned:
                 cat_counts["bit"]["owned"] += 1
-        if c_name in core.CX_CATEGORIES:
+        if p.category in core.CX_CATEGORIES:
             cat_counts["cx"]["total"] += 1
-            if ow:
+            if p.owned:
                 cat_counts["cx"]["owned"] += 1
+
+    q_low = q.strip().lower()
+    cat = category.strip()
+    parts = all_eff
+    if q_low:
+        parts = [p for p in parts if q_low in p.name.lower()]
+    if cat == "cx":
+        parts = [p for p in parts if p.category in core.CX_CATEGORIES]
+    elif cat == "bit":
+        parts = [p for p in parts if p.category in {"bit", "ratchet_bit"}]
+    elif cat:
+        parts = [p for p in parts if p.category == cat]
+    if owned_only == "1":
+        parts = [p for p in parts if p.owned]
+    if unweighed == "1":
+        parts = [p for p in parts if p.weight_g is None]
+    if wishlist == "1":
+        parts = [p for p in parts if p.wishlist]
+
+    parts.sort(key=lambda p: (not p.owned, not p.wishlist, p.category, p.name.lower()))
 
     with _sync_lock:
         sync_running = _sync_state["status"] == "running"
@@ -148,8 +150,13 @@ def parts_catalog(
     used_part_ids = set(db.execute(select(DeckComboPart.part_id)).scalars().all())
     usage_rows = db.execute(
         select(DeckComboPart.part_id, func.count(RoundScore.id))
+        .join(DeckCombo, DeckCombo.id == DeckComboPart.deck_combo_id)
+        .join(Tournament, Tournament.id == DeckCombo.tournament_id)
         .join(RoundScore, RoundScore.deck_combo_id == DeckComboPart.deck_combo_id)
-        .where((RoundScore.taken > 0) | (RoundScore.given > 0))
+        .where(
+            Tournament.user_id == current_user.id,
+            (RoundScore.taken > 0) | (RoundScore.given > 0),
+        )
         .group_by(DeckComboPart.part_id)
     ).all()
     part_usage_counts = {pid: int(cnt) for pid, cnt in usage_rows}
@@ -174,6 +181,7 @@ def parts_catalog(
             "used_part_ids": used_part_ids,
             "part_usage_counts": part_usage_counts,
             "sync_running": sync_running,
+            "sync_banner_html": _render_sync_status_banner(),
             "msg": msg,
         },
     )
@@ -187,50 +195,68 @@ def add_custom_part(
     weight_g: str = Form(""),
     image_url: str = Form(""),
     owned: Optional[str] = Form(None),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     cleaned = name.strip()
-    if not cleaned or category not in core.CATEGORY_LABELS:
-        msg = "Geçersiz parça adı veya kategori."
-        return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
+    if not cleaned:
+        return RedirectResponse(url=f"/parts?{urlencode({'msg': 'Parça adı boş olamaz.'})}", status_code=303)
+    if category not in core.CATEGORY_LABELS:
+        return RedirectResponse(url=f"/parts?{urlencode({'msg': 'Geçersiz parça kategorisi.'})}", status_code=303)
 
-    cleaned_image_url = image_url.strip() or None
-    if cleaned_image_url and not core.is_safe_http_url(cleaned_image_url):
-        msg = "Görsel URL yalnızca http:// veya https:// ile başlayabilir."
-        return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
-
-    existing = core.find_part_by_name(db, cleaned, [category])
-    if existing is not None:
-        msg = f"'{cleaned}' bu kategoride zaten kayıtlı."
-        return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
-
-    weight_val = None
-    if weight_g.strip():
-        try:
-            weight_val = max(0.0, round(float(weight_g.strip().replace(",", ".")), 2))
-        except ValueError:
-            weight_val = None
-
-    db.add(
-        Part(
-            name=cleaned,
-            category=category,
-            line=line if line in {"BX", "UX", "CX", "UNKNOWN"} else "UNKNOWN",
-            weight_g=weight_val,
-            image_url=cleaned_image_url,
-            owned=(owned == "1"),
-            source="manual",
+    img_clean = image_url.strip() or None
+    if img_clean and not core.is_safe_http_url(img_clean):
+        return RedirectResponse(
+            url=f"/parts?{urlencode({'msg': 'Görsel linki http:// veya https:// ile başlamalı.'})}",
+            status_code=303,
         )
+
+    parsed_weight: Optional[float] = None
+    w_clean = weight_g.strip().replace(",", ".")
+    if w_clean:
+        try:
+            parsed_weight = max(0.0, round(float(w_clean), 2))
+        except ValueError:
+            parsed_weight = None
+
+    existing = db.execute(
+        select(Part)
+        .where(func.lower(Part.name) == cleaned.lower(), Part.category == category)
+        .limit(1)
+    ).scalar_one_or_none()
+    if existing is not None:
+        return RedirectResponse(url=f"/parts?{urlencode({'msg': f'{cleaned} zaten kayıtlı.'})}", status_code=303)
+
+    part = Part(
+        name=cleaned,
+        category=category,
+        line=line if line in {"BX", "UX", "CX", "UNKNOWN"} else "UNKNOWN",
+        weight_g=None,
+        owned=False,
+        image_url=img_clean,
+        source="custom",
+    )
+    db.add(part)
+    db.flush()
+    core.upsert_user_part(
+        db,
+        current_user.id,
+        part.id,
+        owned=(owned == "1"),
+        weight_g=parsed_weight,
+        set_weight=True,
     )
     db.commit()
     return RedirectResponse(url=f"/parts?{urlencode({'msg': f'{cleaned} eklendi.'})}", status_code=303)
 
 
-@router.post("/parts/sync-wiki")
-def trigger_wiki_sync(request: Request):
+@router.post("/parts/sync-wiki", response_class=HTMLResponse)
+def trigger_wiki_sync(
+    request: Request,
+    _current_user: User = Depends(core.get_current_user),
+):
     with _sync_lock:
-        already_running = _sync_state["status"] == "running"
-        if not already_running:
+        if _sync_state["status"] != "running":
             _sync_state["status"] = "running"
             _sync_state["message"] = ""
             _sync_state["updated_at"] = time.time()
@@ -239,13 +265,14 @@ def trigger_wiki_sync(request: Request):
 
     if request.headers.get("HX-Request"):
         return HTMLResponse(_render_sync_status_banner())
-
-    msg = "Wiki senkronizasyonu arka planda başlatıldı. Birkaç saniye içinde tamamlanacaktır."
-    return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
+    return RedirectResponse(
+        url=f"/parts?{urlencode({'msg': 'Wiki senkronizasyonu arka planda başlatıldı.'})}",
+        status_code=303,
+    )
 
 
 @router.get("/parts/sync-wiki/status", response_class=HTMLResponse)
-def wiki_sync_status():
+def wiki_sync_status(_current_user: User = Depends(core.get_current_user)):
     return HTMLResponse(_render_sync_status_banner())
 
 
@@ -257,54 +284,74 @@ def edit_part(
     line: str = Form("UNKNOWN"),
     weight_g: str = Form(""),
     image_url: str = Form(""),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     part = db.get(Part, part_id)
     if not part:
         raise HTTPException(status_code=404, detail="Parça bulunamadı.")
 
-    cleaned = name.strip()
-    if not cleaned or category not in core.CATEGORY_LABELS:
-        msg = "Geçersiz parça adı veya kategori."
-        return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
-
-    cleaned_image_url = image_url.strip() or None
-    if cleaned_image_url and not core.is_safe_http_url(cleaned_image_url):
-        msg = "Görsel URL yalnızca http:// veya https:// ile başlayabilir."
-        return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
-
-    duplicate = db.execute(
-        select(Part)
-        .where(
-            func.lower(Part.name) == cleaned.lower(),
-            Part.category == category,
-            Part.id != part_id,
-        )
-        .limit(1)
-    ).scalar_one_or_none()
-    if duplicate is not None:
-        msg = f"'{cleaned}' bu kategoride zaten kayıtlı."
-        return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
-
-    weight_val = None
-    if weight_g.strip():
+    parsed_weight: Optional[float] = None
+    w_clean = weight_g.strip().replace(",", ".")
+    if w_clean:
         try:
-            weight_val = max(0.0, round(float(weight_g.strip().replace(",", ".")), 2))
+            parsed_weight = max(0.0, round(float(w_clean), 2))
         except ValueError:
-            msg = "Geçersiz ağırlık değeri."
-            return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
+            parsed_weight = None
 
-    part.name = cleaned
-    part.category = category
-    part.line = line if line in {"BX", "UX", "CX", "UNKNOWN"} else "UNKNOWN"
-    part.weight_g = weight_val
-    part.image_url = cleaned_image_url
+    # Kisisel gramaji her kullanici kendi UserPart kaydinda gunceller
+    core.upsert_user_part(db, current_user.id, part.id, weight_g=parsed_weight, set_weight=True)
+
+    # Ortak katalog alanlari (isim, kategori, gorsel) sadece Admin tarafindan degistirilir
+    if current_user.is_admin:
+        cleaned = name.strip()
+        if not cleaned:
+            return RedirectResponse(url=f"/parts?{urlencode({'msg': 'Parça adı boş olamaz.'})}", status_code=303)
+        if category not in core.CATEGORY_LABELS:
+            return RedirectResponse(url=f"/parts?{urlencode({'msg': 'Geçersiz parça kategorisi.'})}", status_code=303)
+
+        img_clean = image_url.strip() or None
+        if img_clean and not core.is_safe_http_url(img_clean):
+            return RedirectResponse(
+                url=f"/parts?{urlencode({'msg': 'Görsel linki http:// veya https:// ile başlamalı.'})}",
+                status_code=303,
+            )
+
+        duplicate = db.execute(
+            select(Part)
+            .where(
+                func.lower(Part.name) == cleaned.lower(),
+                Part.category == category,
+                Part.id != part_id,
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+        if duplicate is not None:
+            return RedirectResponse(
+                url=f"/parts?{urlencode({'msg': f'{cleaned} bu kategoride zaten kayıtlı.'})}",
+                status_code=303,
+            )
+
+        part.name = cleaned
+        part.category = category
+        part.line = line if line in {"BX", "UX", "CX", "UNKNOWN"} else "UNKNOWN"
+        part.image_url = img_clean
+
     db.commit()
-    return RedirectResponse(url=f"/parts?{urlencode({'msg': f'{cleaned} güncellendi.'})}", status_code=303)
+    return RedirectResponse(url=f"/parts?{urlencode({'msg': f'{part.name} güncellendi.'})}", status_code=303)
 
 
 @router.post("/parts/{part_id}/delete")
-def delete_part(part_id: int, db: Session = Depends(get_db)):
+def delete_part(
+    part_id: int,
+    current_user: User = Depends(core.get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not current_user.is_admin:
+        return RedirectResponse(
+            url=f"/parts?{urlencode({'msg': 'Ortak katalogdan parça silmek için yönetici yetkisi gerekli.'})}",
+            status_code=303,
+        )
     part = db.get(Part, part_id)
     if not part:
         raise HTTPException(status_code=404, detail="Parça bulunamadı.")
@@ -316,6 +363,7 @@ def delete_part(part_id: int, db: Session = Depends(get_db)):
         msg = f"'{part.name}' turnuva kombolarında kullanıldığı için silinemez."
         return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)
 
+    db.query(UserPart).filter_by(part_id=part_id).delete()
     deleted_name = part.name
     db.delete(part)
     db.commit()
@@ -326,21 +374,27 @@ def delete_part(part_id: int, db: Session = Depends(get_db)):
 def toggle_part_owned(
     part_id: int,
     compact: str = Form(""),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     part = db.get(Part, part_id)
     if not part:
         raise HTTPException(status_code=404, detail="Parça bulunamadı.")
 
-    part.owned = not part.owned
-    if part.owned and part.wishlist:
-        part.wishlist = False
+    up = core.upsert_user_part(db, current_user.id, part.id)
+    up.owned = not up.owned
+    if up.owned and up.wishlist:
+        up.wishlist = False
     db.commit()
 
-    total_owned = db.execute(select(func.count(Part.id)).where(Part.owned.is_(True))).scalar_one()
-    total_wishlist = db.execute(select(func.count(Part.id)).where(Part.wishlist.is_(True))).scalar_one()
+    total_owned = db.execute(
+        select(func.count(UserPart.id)).where(UserPart.user_id == current_user.id, UserPart.owned.is_(True))
+    ).scalar_one()
+    total_wishlist = db.execute(
+        select(func.count(UserPart.id)).where(UserPart.user_id == current_user.id, UserPart.wishlist.is_(True))
+    ).scalar_one()
 
-    if part.owned:
+    if up.owned:
         btn_cls = "bg-th-accent hover:bg-th-accent-hover text-th-accent-fg border-th-accent font-semibold"
         btn_txt = "Elimde"
     else:
@@ -357,7 +411,7 @@ def toggle_part_owned(
             hx-post="/parts/{part.id}/toggle-owned"
             {hx_vals_attr}
             hx-swap="outerHTML"
-            data-owned-state="{'1' if part.owned else '0'}"
+            data-owned-state="{'1' if up.owned else '0'}"
             class="{size_cls} rounded-[2px] border font-medium transition cursor-pointer {btn_cls}">
             {btn_txt}
         </button>
@@ -371,22 +425,26 @@ def toggle_part_owned(
 def toggle_part_wishlist(
     part_id: int,
     compact: str = Form(""),
+    current_user: User = Depends(core.get_current_user),
     db: Session = Depends(get_db),
 ):
     part = db.get(Part, part_id)
     if not part:
         raise HTTPException(status_code=404, detail="Parça bulunamadı.")
 
-    part.wishlist = not part.wishlist
+    up = core.upsert_user_part(db, current_user.id, part.id)
+    up.wishlist = not up.wishlist
     db.commit()
 
-    total_wishlist = db.execute(select(func.count(Part.id)).where(Part.wishlist.is_(True))).scalar_one()
+    total_wishlist = db.execute(
+        select(func.count(UserPart.id)).where(UserPart.user_id == current_user.id, UserPart.wishlist.is_(True))
+    ).scalar_one()
     is_compact = compact == "1"
     hx_vals_attr = 'hx-vals=\'{"compact": "1"}\'' if is_compact else ""
-    cls = "text-th-warn" if part.wishlist else "text-th-dim hover:text-th-warn"
+    cls = "text-th-warn" if up.wishlist else "text-th-dim hover:text-th-warn"
     pad = "p-0.5" if is_compact else "p-1"
-    star = "★" if part.wishlist else "☆"
-    title = "Alınacaklar listesinde (çıkar)" if part.wishlist else "Alınacaklar listesine ekle"
+    star = "★" if up.wishlist else "☆"
+    title = "Alınacaklar listesinde (çıkar)" if up.wishlist else "Alınacaklar listesine ekle"
 
     return HTMLResponse(
         f"""
@@ -405,25 +463,32 @@ def toggle_part_wishlist(
 
 
 @router.post("/parts/{part_id}/weight", response_class=HTMLResponse)
-def update_part_weight(part_id: int, weight_g: str = Form(""), db: Session = Depends(get_db)):
+def update_part_weight(
+    part_id: int,
+    weight_g: str = Form(""),
+    current_user: User = Depends(core.get_current_user),
+    db: Session = Depends(get_db),
+):
     part = db.get(Part, part_id)
     if not part:
         raise HTTPException(status_code=404, detail="Parça bulunamadı.")
 
     cleaned = weight_g.strip().replace(",", ".")
+    parsed: Optional[float]
     if not cleaned:
-        part.weight_g = None
+        parsed = None
     else:
         try:
             val = float(cleaned)
             if val < 0:
                 val = 0.0
-            part.weight_g = round(val, 2)
+            parsed = round(val, 2)
         except ValueError:
             return HTMLResponse(
                 f'<span id="w-status-{part.id}" hx-swap-oob="true" class="font-mono text-[10px] text-th-neg">ERR</span>'
             )
 
+    core.upsert_user_part(db, current_user.id, part.id, weight_g=parsed, set_weight=True)
     db.commit()
     return HTMLResponse(
         f'<span id="w-status-{part.id}" hx-swap-oob="true" class="font-mono text-[10px] text-th-pos">OK</span>'

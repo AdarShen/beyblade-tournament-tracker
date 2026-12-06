@@ -83,6 +83,22 @@
                     </div>
                 </div>
 
+                {% if request.state.user and request.state.auth_enabled %}
+                <a href="/account" title="Hesabım ({{ request.state.user.display_name }})"
+                   class="inline-flex items-center gap-1.5 font-mono text-[11px] px-2 py-1 rounded-[2px] border transition"
+                   style="border-color: {% if path.startswith('/account') %}var(--hdr-active){% else %}var(--hdr-border){% endif %}; color: var(--hdr-text);">
+                    <span class="w-2 h-2 rounded-full shrink-0" style="background: {{ request.state.user.color }};"></span>
+                    <span class="hidden md:inline max-w-[84px] truncate">{{ request.state.user.display_name }}</span>
+                </a>
+                {% if request.state.user.is_admin %}
+                <a href="/admin" title="Yönetici Paneli"
+                   class="hidden sm:inline-flex items-center font-mono text-[10px] px-1.5 py-1 rounded-[2px] border transition"
+                   style="border-color: {% if path.startswith('/admin') %}var(--hdr-active){% else %}var(--hdr-border){% endif %}; color: {% if path.startswith('/admin') %}var(--hdr-active){% else %}var(--hdr-muted){% endif %};">
+                    ADM
+                </a>
+                {% endif %}
+                {% endif %}
+
                 {% if request.state.auth_enabled %}
                 <form action="/logout" method="post" class="inline">
                     <button type="submit" title="Çıkış Yap" class="inline-flex items-center gap-1 text-xs font-mono transition cursor-pointer hover:opacity-100 opacity-80" style="color: var(--hdr-muted);">
