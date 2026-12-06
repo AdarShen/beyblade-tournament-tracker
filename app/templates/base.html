@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{% block title %}Beyblade X Kayıt Defteri{% endblock %}</title>
     {% include "_theme_head.html" %}
-    <script src="https://unpkg.com/htmx.org@2.0.3"></script>
+    <script src="/static/vendor/htmx.min.js"></script>
 </head>
 <body class="min-h-screen antialiased selection:bg-th-accent selection:text-th-accent-fg">
     {% set path = request.url.path %}
@@ -30,6 +30,11 @@
                     <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
                     <span>WBO Meta</span>
                 </a>
+                <a href="/lab"
+                   class="bx-nav-link h-full hidden sm:inline-flex items-center gap-1.5 transition {% if path.startswith('/lab') %}is-active{% endif %}">
+                    <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/><path d="M5.52 16h12.96"/></svg>
+                    <span>Lab</span>
+                </a>
                 <a href="/sparring"
                    class="bx-nav-link h-full hidden sm:inline-flex items-center gap-1.5 transition {% if path.startswith('/sparring') %}is-active{% endif %}">
                     <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" x2="19" y1="19" y2="13"/><line x1="16" x2="20" y1="16" y2="20"/><line x1="19" x2="21" y1="21" y2="19"/></svg>
@@ -46,7 +51,12 @@
                     <span>Envanter</span>
                 </a>
 
-                <!-- Mobil Kulüp Kısayolu -->
+                <!-- Mobil Lab & Kulüp Kısayolları -->
+                <a href="/lab" title="Kombo Laboratuvarı" aria-label="Kombo Laboratuvarı"
+                   class="sm:hidden inline-flex items-center justify-center p-1.5 rounded-[2px] border transition"
+                   style="border-color: {% if path.startswith('/lab') %}var(--hdr-active){% else %}var(--hdr-border){% endif %}; color: {% if path.startswith('/lab') %}var(--hdr-active){% else %}var(--hdr-text){% endif %};">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/><path d="M5.52 16h12.96"/></svg>
+                </a>
                 <a href="/league" title="Kulüp Ligi" aria-label="Kulüp Ligi"
                    class="sm:hidden inline-flex items-center justify-center p-1.5 rounded-[2px] border transition"
                    style="border-color: {% if path.startswith('/league') %}var(--hdr-active){% else %}var(--hdr-border){% endif %}; color: {% if path.startswith('/league') %}var(--hdr-active){% else %}var(--hdr-text){% endif %};">

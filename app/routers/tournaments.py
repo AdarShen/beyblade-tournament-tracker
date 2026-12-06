@@ -150,7 +150,8 @@ def home(
         name="index.html",
         context={
             "tournament_cards": tournament_cards,
-            "total_tournaments_count": len(all_cards),
+            "total_tournaments_count": career_t_count,
+            "all_tournaments_count": len(all_cards),
             "combo_stats": combo_stats_rows,
             "max_combo_abs_diff": max_combo_abs_diff,
             "career": career,

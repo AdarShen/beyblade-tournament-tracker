@@ -12,7 +12,16 @@ from sqlalchemy.orm import Session, selectinload
 
 import app.core as core
 from app.database import get_db
-from app.models import DeckCombo, DeckComboPart, Part, Player, Round, RoundScore, Tournament
+from app.models import (
+    DeckCombo,
+    DeckComboPart,
+    Part,
+    Player,
+    Round,
+    RoundScore,
+    SparringSession,
+    Tournament,
+)
 
 router = APIRouter()
 
@@ -380,10 +389,17 @@ def analytics_page(
 @router.get("/export/json")
 def export_backup_json(db: Session = Depends(get_db)):
     parts = db.execute(select(Part).order_by(Part.category.asc(), Part.name.asc())).scalars().all()
+    players = db.execute(select(Player).order_by(Player.name.asc())).scalars().all()
+    sparring_sessions = (
+        db.execute(select(SparringSession).order_by(SparringSession.created_at.desc(), SparringSession.id.desc()))
+        .scalars()
+        .all()
+    )
     tournaments = (
         db.execute(
             select(Tournament)
             .options(
+                selectinload(Tournament.player),
                 selectinload(Tournament.combos)
                 .selectinload(DeckCombo.parts)
                 .selectinload(DeckComboPart.part),
@@ -396,7 +412,17 @@ def export_backup_json(db: Session = Depends(get_db)):
     )
 
     payload = {
+        "schema_version": 2,
         "exported_at": datetime.now(timezone.utc).isoformat(),
+        "players": [
+            {
+                "id": pl.id,
+                "name": pl.name,
+                "tag": pl.tag,
+                "color": pl.color,
+            }
+            for pl in players
+        ],
         "parts": [
             {
                 "id": p.id,
@@ -414,6 +440,7 @@ def export_backup_json(db: Session = Depends(get_db)):
         "tournaments": [
             {
                 "id": t.id,
+                "player_name": t.player.name if t.player else None,
                 "name": t.name,
                 "event_date": t.event_date.isoformat(),
                 "format_type": t.format_type,
@@ -460,6 +487,22 @@ def export_backup_json(db: Session = Depends(get_db)):
                 ],
             }
             for t in tournaments
+        ],
+        "sparring_sessions": [
+            {
+                "combo_a": sp.combo_a,
+                "combo_b": sp.combo_b,
+                "notes": sp.notes,
+                "a_spin": sp.a_spin,
+                "a_over": sp.a_over,
+                "a_burst": sp.a_burst,
+                "a_xtreme": sp.a_xtreme,
+                "b_spin": sp.b_spin,
+                "b_over": sp.b_over,
+                "b_burst": sp.b_burst,
+                "b_xtreme": sp.b_xtreme,
+            }
+            for sp in sparring_sessions
         ],
     }
 
@@ -631,7 +674,28 @@ async def import_backup_json(
             parts_by_lower_name.setdefault(name.lower(), new_part)
             parts_created += 1
 
+    existing_players: dict[str, Player] = {
+        pl.name.lower(): pl for pl in db.execute(select(Player)).scalars().all()
+    }
+    players_created = 0
+    for pl_item in payload.get("players") or []:
+        if not isinstance(pl_item, dict):
+            continue
+        pl_name = (pl_item.get("name") or "").strip()[:80]
+        if not pl_name or pl_name.lower() in existing_players:
+            continue
+        pl_tag = (pl_item.get("tag") or "").strip().upper()[:6] or pl_name[:3].upper()
+        pl_color = (pl_item.get("color") or "#76E600").strip()
+        if not (len(pl_color) == 7 and pl_color.startswith("#")):
+            pl_color = "#76E600"
+        new_pl = Player(name=pl_name, tag=pl_tag, color=pl_color)
+        db.add(new_pl)
+        db.flush()
+        existing_players[pl_name.lower()] = new_pl
+        players_created += 1
+
     tournaments_created = 0
+    sparring_created = 0
     if include_tournaments == "1":
         existing_tourneys = {
             (t.name.lower(), t.event_date.isoformat())
@@ -663,7 +727,20 @@ async def import_backup_json(
             if t_key in existing_tourneys:
                 continue
 
+            linked_player_id: Optional[int] = None
+            pl_ref = (t_item.get("player_name") or "").strip()
+            if pl_ref:
+                pl_obj = existing_players.get(pl_ref.lower())
+                if pl_obj is None:
+                    pl_obj = Player(name=pl_ref[:80], tag=pl_ref[:3].upper(), color="#76E600")
+                    db.add(pl_obj)
+                    db.flush()
+                    existing_players[pl_ref.lower()] = pl_obj
+                    players_created += 1
+                linked_player_id = pl_obj.id
+
             new_t = Tournament(
+                player_id=linked_player_id,
                 name=t_name,
                 event_date=t_date,
                 format_type=(t_item.get("format_type") or "3on3")[:32],
@@ -745,9 +822,68 @@ async def import_backup_json(
                         )
                     )
 
+        existing_sparring = {
+            (
+                sp.combo_a.lower(),
+                sp.combo_b.lower(),
+                sp.a_spin,
+                sp.a_over,
+                sp.a_burst,
+                sp.a_xtreme,
+                sp.b_spin,
+                sp.b_over,
+                sp.b_burst,
+                sp.b_xtreme,
+            )
+            for sp in db.execute(select(SparringSession)).scalars().all()
+        }
+        for sp_item in payload.get("sparring_sessions") or []:
+            if not isinstance(sp_item, dict):
+                continue
+            ca = (sp_item.get("combo_a") or "").strip()[:200]
+            cb = (sp_item.get("combo_b") or "").strip()[:200]
+            if not ca or not cb:
+                continue
+            vals = (
+                max(0, int(sp_item.get("a_spin") or 0)),
+                max(0, int(sp_item.get("a_over") or 0)),
+                max(0, int(sp_item.get("a_burst") or 0)),
+                max(0, int(sp_item.get("a_xtreme") or 0)),
+                max(0, int(sp_item.get("b_spin") or 0)),
+                max(0, int(sp_item.get("b_over") or 0)),
+                max(0, int(sp_item.get("b_burst") or 0)),
+                max(0, int(sp_item.get("b_xtreme") or 0)),
+            )
+            sp_key = (ca.lower(), cb.lower(), *vals)
+            if sp_key in existing_sparring:
+                continue
+            db.add(
+                SparringSession(
+                    combo_a=ca,
+                    combo_b=cb,
+                    notes=(sp_item.get("notes") or None),
+                    a_spin=vals[0],
+                    a_over=vals[1],
+                    a_burst=vals[2],
+                    a_xtreme=vals[3],
+                    b_spin=vals[4],
+                    b_over=vals[5],
+                    b_burst=vals[6],
+                    b_xtreme=vals[7],
+                )
+            )
+            existing_sparring.add(sp_key)
+            sparring_created += 1
+
     db.commit()
+    extra_parts = []
+    if players_created:
+        extra_parts.append(f"{players_created} oyuncu")
+    if sparring_created:
+        extra_parts.append(f"{sparring_created} test maçı")
+    extra_str = (", " + ", ".join(extra_parts)) if extra_parts else ""
     msg = (
         f"Yedek geri yüklendi: {parts_updated} parça güncellendi, "
-        f"{parts_created} yeni parça, {tournaments_created} yeni turnuva eklendi."
+        f"{parts_created} yeni parça, {tournaments_created} yeni turnuva{extra_str} eklendi."
     )
     return RedirectResponse(url=f"/parts?{urlencode({'msg': msg})}", status_code=303)

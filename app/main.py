@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 
 import app.core as core
 from app.database import Base, engine, run_migrations
-from app.routers import analytics, auth, league, meta, parts, sparring, tournaments
+from app.routers import analytics, auth, lab, league, meta, parts, sparring, tournaments
 
 Base.metadata.create_all(bind=engine)
 run_migrations()
@@ -42,3 +42,4 @@ app.include_router(analytics.router)
 app.include_router(meta.router)
 app.include_router(sparring.router)
 app.include_router(league.router)
+app.include_router(lab.router)

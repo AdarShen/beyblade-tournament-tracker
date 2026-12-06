@@ -100,11 +100,11 @@
                     <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Turnuva Kayıtları</h2>
                     <span class="font-mono text-[11px] text-th-muted">{{ tournament_cards|length }}{% if total_tournaments_count != tournament_cards|length %} / {{ total_tournaments_count }}{% endif %} kayıt</span>
                 </div>
-                {% if total_tournaments_count > 0 %}
+                {% if all_tournaments_count > 0 %}
                 <div class="flex flex-col sm:flex-row sm:items-center gap-2">
                     <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-[11px] font-mono shrink-0">
                         {% for fkey, flbl in [('', 'Tümü'), ('3on3', '3on3'), ('1v1', '1v1'), ('Limited', 'Limited')] %}
-                        <a href="/?fmt={{ fkey }}&q={{ q | urlencode }}"
+                        <a href="/?fmt={{ fkey }}&q={{ q | urlencode }}{% if selected_player_id %}&player_id={{ selected_player_id }}{% endif %}"
                            class="px-2 py-1 {% if not loop.first %}border-l border-th-border{% endif %} {% if selected_fmt == fkey %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
                             {{ flbl }}
                         </a>

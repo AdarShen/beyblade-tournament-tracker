@@ -1,0 +1,501 @@
+{% extends "base.html" %}
+{% block title %}Kombo Laboratuvarı | BX // LEDGER{% endblock %}
+
+{% block content %}
+{% if error %}
+<div class="mb-5 px-3.5 py-2.5 rounded-[2px] bg-th-neg-bg border border-th-neg-border text-th-neg text-sm">
+    {{ error }}
+</div>
+{% endif %}
+
+<div class="flex flex-col md:flex-row md:items-end justify-between gap-3 pb-4 mb-5 border-b border-th-border">
+    <div>
+        <h1 class="text-xl font-bold tracking-tight text-th-text">Kombo Laboratuvarı (3on3 Simülatör)</h1>
+        <p class="text-xs text-th-muted mt-1">
+            Turnuva açmadan 3 kombonu yan yana dene: gramaj, 3on3 kural çakışması, kendi skorların ve WBO Meta derecesi anında hesaplanır.
+        </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+        <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[2px] border border-th-border bg-th-surface text-xs font-mono text-th-text cursor-pointer select-none">
+            <input type="checkbox" id="lab-owned-only" onchange="rebuildAllSelects()" class="accent-[var(--accent)]" />
+            <span>Sadece Elimdekiler</span>
+        </label>
+        {% if tournaments %}
+        <select id="lab-load-tournament" onchange="if (this.value) window.location='/lab?from_tournament=' + this.value"
+            class="rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-xs font-mono text-th-text focus:border-th-accent focus:outline-none">
+            <option value="">Turnuvadan Deste Yükle...</option>
+            {% for t in tournaments %}
+            <option value="{{ t.id }}" {% if selected_from_tid == t.id %}selected{% endif %}>{{ t.name }} ({{ t.event_date.strftime('%d.%m.%Y') }})</option>
+            {% endfor %}
+        </select>
+        {% endif %}
+        <button type="button" onclick="resetLabSlots()"
+            class="px-2.5 py-1.5 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 font-mono text-xs text-th-muted hover:text-th-text transition cursor-pointer">
+            Sıfırla
+        </button>
+    </div>
+</div>
+
+<!-- Canlı Deste KPI Şeridi -->
+<div class="grid grid-cols-2 lg:grid-cols-4 bg-th-surface border border-th-border rounded-[3px] divide-y lg:divide-y-0 lg:divide-x divide-th-border2 mb-5 tabular">
+    <div class="p-3.5">
+        <div class="font-mono text-[11px] uppercase text-th-muted">3on3 Kural Kontrolü</div>
+        <div id="kpi-lab-rule" class="font-mono text-sm font-semibold text-th-dim mt-1">Kombo seçilmedi</div>
+    </div>
+    <div class="p-3.5">
+        <div class="font-mono text-[11px] uppercase text-th-muted">Envanter Hazırlık</div>
+        <div id="kpi-lab-owned" class="font-mono text-sm font-semibold text-th-text mt-1">0 / 0 parça</div>
+    </div>
+    <div class="p-3.5">
+        <div class="font-mono text-[11px] uppercase text-th-muted">Ortalama / Toplam Gramaj</div>
+        <div id="kpi-lab-weight" class="font-mono text-sm font-semibold text-th-text mt-1">—</div>
+    </div>
+    <div class="p-3.5">
+        <div class="font-mono text-[11px] uppercase text-th-muted">WBO Meta & Kişisel</div>
+        <div id="kpi-lab-power" class="font-mono text-sm font-semibold text-th-dim mt-1">—</div>
+    </div>
+</div>
+
+<div id="lab-conflict-banner" class="hidden mb-5 px-3.5 py-2.5 rounded-[2px] bg-th-neg-bg border border-th-neg-border text-th-neg text-xs font-mono"></div>
+
+<form action="/lab/create-tournament" method="post" id="lab-form">
+    <!-- 3 Slot Yan Yana -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-6">
+        {% for idx in [1, 2, 3] %}
+        <section class="bg-th-surface border border-th-border rounded-[3px] flex flex-col" data-slot="{{ idx }}">
+            <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded-[2px] bg-th-accent text-th-accent-fg">#{{ idx }}</span>
+                    <h2 id="slot-{{ idx }}-title" class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text truncate">Slot {{ idx }}</h2>
+                </div>
+                <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-[11px] font-mono shrink-0">
+                    <button type="button" id="slot-{{ idx }}-btn-bx" onclick="setSlotLine({{ idx }}, 'BX_UX')"
+                        class="px-2 py-0.5 bg-th-accent text-th-accent-fg font-semibold cursor-pointer">BX/UX</button>
+                    <button type="button" id="slot-{{ idx }}-btn-cx" onclick="setSlotLine({{ idx }}, 'CX')"
+                        class="px-2 py-0.5 border-l border-th-border bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer">CX</button>
+                </div>
+                <input type="hidden" name="slot_{{ idx }}_line_type" id="slot-{{ idx }}-line" value="BX_UX" />
+            </div>
+
+            <!-- Görsel + Özet Üst Şerit -->
+            <div class="px-4 pt-3 pb-2 flex items-center gap-3 border-b border-th-border2 bg-th-surface">
+                <div id="slot-{{ idx }}-thumb-wrap"
+                     class="w-12 h-12 rounded-[2px] bg-th-surface2 border border-th-border2 flex items-center justify-center shrink-0 overflow-hidden">
+                    <span class="font-mono text-[10px] text-th-dim">BX</span>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <div id="slot-{{ idx }}-fullname" class="text-sm font-semibold text-th-text truncate">Parça seç...</div>
+                    <div id="slot-{{ idx }}-weight-line" class="font-mono text-[11px] text-th-muted mt-0.5">—</div>
+                </div>
+            </div>
+
+            <!-- Parça Seçiciler -->
+            <div class="p-4 space-y-2.5 flex-1">
+                <!-- BX/UX Blade -->
+                <div id="slot-{{ idx }}-bx-fields">
+                    <label class="block text-[11px] font-mono uppercase text-th-muted mb-1">Blade (BX/UX)</label>
+                    <select name="slot_{{ idx }}_blade" id="slot-{{ idx }}-blade" onchange="evaluateLab()"
+                        class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none"></select>
+                </div>
+
+                <!-- CX Parçaları -->
+                <div id="slot-{{ idx }}-cx-fields" class="hidden space-y-2.5">
+                    <div>
+                        <label class="block text-[11px] font-mono uppercase text-th-muted mb-1">Lock Chip (CX)</label>
+                        <select name="slot_{{ idx }}_lock_chip" id="slot-{{ idx }}-lock_chip" onchange="evaluateLab()"
+                            class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none"></select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-mono uppercase text-th-muted mb-1">Main Blade (CX)</label>
+                        <select name="slot_{{ idx }}_main_blade" id="slot-{{ idx }}-main_blade" onchange="evaluateLab()"
+                            class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none"></select>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-[11px] font-mono uppercase text-th-muted mb-1">Over Blade (Ops.)</label>
+                            <select name="slot_{{ idx }}_over_blade" id="slot-{{ idx }}-over_blade" onchange="evaluateLab()"
+                                class="w-full rounded-[2px] bg-th-surface border border-th-border px-2 py-1.5 text-xs text-th-text focus:border-th-accent focus:outline-none"></select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-mono uppercase text-th-muted mb-1">Assist Blade (CX)</label>
+                            <select name="slot_{{ idx }}_assist_blade" id="slot-{{ idx }}-assist_blade" onchange="evaluateLab()"
+                                class="w-full rounded-[2px] bg-th-surface border border-th-border px-2 py-1.5 text-xs text-th-text focus:border-th-accent focus:outline-none"></select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Ortak Ratchet & Bit -->
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <label class="block text-[11px] font-mono uppercase text-th-muted mb-1">Ratchet</label>
+                        <select name="slot_{{ idx }}_ratchet" id="slot-{{ idx }}-ratchet" onchange="evaluateLab()"
+                            class="w-full rounded-[2px] bg-th-surface border border-th-border px-2 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none"></select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-mono uppercase text-th-muted mb-1">Bit / R-Bit</label>
+                        <select name="slot_{{ idx }}_bit" id="slot-{{ idx }}-bit" onchange="evaluateLab()"
+                            class="w-full rounded-[2px] bg-th-surface border border-th-border px-2 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none"></select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Canlı Analiz Alt Kutusu -->
+            <div id="slot-{{ idx }}-report" class="px-4 py-3 border-t border-th-border2 bg-th-surface2 space-y-1.5 font-mono text-xs tabular">
+                <div class="text-th-dim">Analiz için parça seç...</div>
+            </div>
+        </section>
+        {% endfor %}
+    </div>
+
+    <!-- Tek Tıkla Turnuvaya Dönüştür -->
+    <section class="bg-th-surface border border-th-border rounded-[3px]">
+        <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex items-center justify-between">
+            <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Bu Desteyi Turnuvaya Dönüştür</h2>
+            <span class="font-mono text-[11px] text-th-muted">Seçili kombolar otomatik eklenir</span>
+        </div>
+        <div class="p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div class="sm:col-span-4">
+                <label class="block text-xs font-medium text-th-muted mb-1">Turnuva Adı</label>
+                <input type="text" name="tournament_name" required value="Lab 3on3 {{ today }}"
+                    class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
+            </div>
+            <div class="sm:col-span-2">
+                <label class="block text-xs font-medium text-th-muted mb-1">Tarih</label>
+                <input type="date" name="event_date" value="{{ today }}"
+                    class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm font-mono text-th-text focus:border-th-accent focus:outline-none" />
+            </div>
+            <div class="sm:col-span-2">
+                <label class="block text-xs font-medium text-th-muted mb-1">Format</label>
+                <select name="format_type"
+                    class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none">
+                    <option value="3on3">3on3 Deck</option>
+                    <option value="1v1">1v1</option>
+                    <option value="Limited">Limited</option>
+                </select>
+            </div>
+            {% if players %}
+            <div class="sm:col-span-2">
+                <label class="block text-xs font-medium text-th-muted mb-1">Oyuncu</label>
+                <select name="player_id"
+                    class="w-full rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none">
+                    <option value="">Kişisel</option>
+                    {% for p in players %}
+                    <option value="{{ p.id }}">{{ p.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            <div class="{% if players %}sm:col-span-2{% else %}sm:col-span-4{% endif %}">
+                <button type="submit"
+                    class="w-full py-2 px-3 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold text-sm transition cursor-pointer">
+                    Turnuva Aç →
+                </button>
+            </div>
+        </div>
+    </section>
+</form>
+
+<script>
+const LAB_PARTS = {{ parts_payload | tojson }};
+const LAB_PERSONAL_COMBOS = {{ personal_combos | tojson }};
+const LAB_PART_STATS = {{ part_stats | tojson }};
+const LAB_META_BY_SIG = {{ meta_by_sig | tojson }};
+const LAB_INITIAL_SLOTS = {{ initial_slots | tojson }};
+
+const PARTS_BY_CAT = {};
+const PART_LOOKUP = {};
+for (const p of LAB_PARTS) {
+    (PARTS_BY_CAT[p.category] ||= []).push(p);
+    PART_LOOKUP[`${p.category}::${p.name.toLowerCase()}`] = p;
+}
+
+const ROLE_CATS = {
+    blade: ['blade'],
+    lock_chip: ['lock_chip'],
+    main_blade: ['main_blade'],
+    over_blade: ['over_blade'],
+    assist_blade: ['assist_blade'],
+    ratchet: ['ratchet'],
+    bit: ['bit', 'ratchet_bit'],
+};
+
+function escHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function getPartsForRole(role, ownedOnly) {
+    const cats = ROLE_CATS[role] || [];
+    let list = [];
+    for (const c of cats) {
+        if (PARTS_BY_CAT[c]) list = list.concat(PARTS_BY_CAT[c]);
+    }
+    if (ownedOnly) list = list.filter(p => p.owned);
+    list.sort((a, b) => (b.owned - a.owned) || a.name.localeCompare(b.name));
+    return list;
+}
+
+function findPartForRole(role, name) {
+    if (!name) return null;
+    const low = name.toLowerCase();
+    for (const c of (ROLE_CATS[role] || [])) {
+        const hit = PART_LOOKUP[`${c}::${low}`];
+        if (hit) return hit;
+    }
+    return null;
+}
+
+function populateSelect(sel, role, selectedVal, ownedOnly) {
+    const items = getPartsForRole(role, ownedOnly);
+    let opts = '<option value="">— Seç —</option>';
+    let hasSelected = !selectedVal;
+    for (const p of items) {
+        const mark = p.owned ? '★ ' : '';
+        const wt = p.weight_g != null ? ` (${p.weight_g.toFixed(1)}g)` : '';
+        const isSel = selectedVal && p.name.toLowerCase() === selectedVal.toLowerCase();
+        if (isSel) hasSelected = true;
+        opts += `<option value="${escHtml(p.name)}"${isSel ? ' selected' : ''}>${mark}${escHtml(p.name)}${wt}</option>`;
+    }
+    if (!hasSelected && selectedVal) {
+        opts += `<option value="${escHtml(selectedVal)}" selected>${escHtml(selectedVal)}</option>`;
+    }
+    sel.innerHTML = opts;
+}
+
+function setSlotLine(idx, line) {
+    document.getElementById(`slot-${idx}-line`).value = line;
+    const isCx = line === 'CX';
+    document.getElementById(`slot-${idx}-bx-fields`).classList.toggle('hidden', isCx);
+    document.getElementById(`slot-${idx}-cx-fields`).classList.toggle('hidden', !isCx);
+    const btnBx = document.getElementById(`slot-${idx}-btn-bx`);
+    const btnCx = document.getElementById(`slot-${idx}-btn-cx`);
+    btnBx.className = isCx
+        ? 'px-2 py-0.5 bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer'
+        : 'px-2 py-0.5 bg-th-accent text-th-accent-fg font-semibold cursor-pointer';
+    btnCx.className = 'border-l border-th-border ' + (isCx
+        ? 'px-2 py-0.5 bg-th-accent text-th-accent-fg font-semibold cursor-pointer'
+        : 'px-2 py-0.5 bg-th-surface text-th-muted hover:bg-th-surface3 cursor-pointer');
+    evaluateLab();
+}
+
+function rebuildAllSelects(initialState) {
+    const ownedOnly = document.getElementById('lab-owned-only')?.checked || false;
+    const roles = ['blade', 'lock_chip', 'main_blade', 'over_blade', 'assist_blade', 'ratchet', 'bit'];
+    for (let idx = 1; idx <= 3; idx++) {
+        const init = initialState ? initialState[idx - 1] : null;
+        for (const r of roles) {
+            const sel = document.getElementById(`slot-${idx}-${r}`);
+            if (!sel) continue;
+            const val = init ? (init.parts[r] || '') : sel.value;
+            populateSelect(sel, r, val, ownedOnly);
+        }
+        if (init) {
+            setSlotLine(idx, init.line_type || 'BX_UX');
+        }
+    }
+    evaluateLab();
+}
+
+function resetLabSlots() {
+    for (let idx = 1; idx <= 3; idx++) {
+        for (const r of ['blade', 'lock_chip', 'main_blade', 'over_blade', 'assist_blade', 'ratchet', 'bit']) {
+            const sel = document.getElementById(`slot-${idx}-${r}`);
+            if (sel) sel.value = '';
+        }
+        setSlotLine(idx, 'BX_UX');
+    }
+    evaluateLab();
+}
+
+function getSlotSelectedParts(idx) {
+    const line = document.getElementById(`slot-${idx}-line`).value;
+    const roles = line === 'CX'
+        ? ['lock_chip', 'main_blade', 'over_blade', 'assist_blade', 'ratchet', 'bit']
+        : ['blade', 'ratchet', 'bit'];
+    const picked = [];
+    for (const r of roles) {
+        const val = document.getElementById(`slot-${idx}-${r}`)?.value || '';
+        if (!val) continue;
+        const part = findPartForRole(r, val);
+        if (part) picked.push({ role: r, part });
+    }
+    return { line, picked };
+}
+
+function evaluateLab() {
+    const slotData = [1, 2, 3].map(idx => ({ idx, ...getSlotSelectedParts(idx) }));
+
+    // 3on3 parca cakisma kontrolu
+    const partUsage = {};
+    const partObjs = {};
+    for (const sd of slotData) {
+        const seenInSlot = new Set();
+        for (const item of sd.picked) {
+            if (seenInSlot.has(item.part.id)) continue;
+            seenInSlot.add(item.part.id);
+            (partUsage[item.part.id] ||= []).push(sd.idx);
+            partObjs[item.part.id] = item.part;
+        }
+    }
+    const conflicts = Object.entries(partUsage)
+        .filter(([, slots]) => slots.length > 1)
+        .map(([pid, slots]) => ({ id: Number(pid), name: partObjs[pid].name, slots }));
+    const conflictIds = new Set(conflicts.map(c => c.id));
+
+    let activeSlots = 0;
+    let totalPartsPicked = 0;
+    let ownedPartsPicked = 0;
+    let weightSum = 0;
+    let weightSlotCount = 0;
+    let metaHitCount = 0;
+    let personalDiffSum = 0;
+    let personalHitCount = 0;
+
+    for (const sd of slotData) {
+        const { idx, picked } = sd;
+        const fullEl = document.getElementById(`slot-${idx}-fullname`);
+        const wtEl = document.getElementById(`slot-${idx}-weight-line`);
+        const thumbWrap = document.getElementById(`slot-${idx}-thumb-wrap`);
+        const reportEl = document.getElementById(`slot-${idx}-report`);
+
+        if (!picked.length) {
+            fullEl.textContent = 'Parça seç...';
+            wtEl.textContent = '—';
+            thumbWrap.innerHTML = '<span class="font-mono text-[10px] text-th-dim">BX</span>';
+            reportEl.innerHTML = '<div class="text-th-dim">Analiz için parça seç...</div>';
+            continue;
+        }
+
+        activeSlots++;
+        const nameStr = picked.map(x => x.part.name).join(' ');
+        fullEl.textContent = nameStr;
+
+        // Görsel önceliği: blade > main_blade > lock_chip > ilk görselli parça
+        let thumbUrl = '';
+        for (const pref of ['blade', 'main_blade', 'lock_chip']) {
+            const found = picked.find(x => x.role === pref && x.part.image_url);
+            if (found) { thumbUrl = found.part.image_url; break; }
+        }
+        if (!thumbUrl) {
+            const anyImg = picked.find(x => x.part.image_url);
+            if (anyImg) thumbUrl = anyImg.part.image_url;
+        }
+        thumbWrap.innerHTML = thumbUrl
+            ? `<img src="${escHtml(thumbUrl)}" alt="" referrerpolicy="no-referrer" class="w-11 h-11 object-contain p-0.5" />`
+            : `<span class="font-mono text-[10px] text-th-muted">${escHtml(picked[0].part.name.slice(0, 3).toUpperCase())}</span>`;
+
+        // Gramaj
+        const weighed = picked.filter(x => x.part.weight_g != null);
+        const slotWt = weighed.reduce((acc, x) => acc + Number(x.part.weight_g), 0);
+        if (weighed.length > 0) {
+            weightSum += slotWt;
+            weightSlotCount++;
+            wtEl.textContent = `${slotWt.toFixed(2)} g` + (weighed.length < picked.length ? ` (${weighed.length}/${picked.length} tartılı)` : ' · tam ağırlık');
+        } else {
+            wtEl.textContent = 'Tartı verisi yok';
+        }
+
+        // Envanter durumu
+        const missing = picked.filter(x => !x.part.owned);
+        totalPartsPicked += picked.length;
+        ownedPartsPicked += (picked.length - missing.length);
+
+        const sig = [...new Set(picked.map(x => x.part.id))].sort((a, b) => a - b).join(',');
+        const meta = LAB_META_BY_SIG[sig] || null;
+        const pers = LAB_PERSONAL_COMBOS[sig] || null;
+        if (meta) metaHitCount++;
+        if (pers) {
+            personalHitCount++;
+            personalDiffSum += pers.diff;
+        }
+
+        const slotConflicts = picked.filter(x => conflictIds.has(x.part.id));
+
+        const lines = [];
+        // Envanter satırı
+        if (missing.length === 0) {
+            lines.push('<div class="flex items-center justify-between"><span class="text-th-muted">Envanter</span><span class="text-th-pos font-semibold">%100 Hazır</span></div>');
+        } else {
+            lines.push(`<div class="flex items-center justify-between gap-2"><span class="text-th-muted">Eksik</span><span class="text-th-warn truncate">${escHtml(missing.map(m => m.part.name).join(', '))}</span></div>`);
+        }
+
+        // WBO Meta satırı
+        if (meta) {
+            lines.push(`<div class="flex items-center justify-between gap-2"><span class="text-th-muted">WBO Meta</span><span class="text-th-accent font-semibold">Tier ${escHtml(meta.tier || '?')} · #${meta.rank} (%${meta.conversion} / ${meta.games}m)</span></div>`);
+        } else {
+            lines.push('<div class="flex items-center justify-between"><span class="text-th-muted">WBO Meta</span><span class="text-th-dim">Özel / Meta dışı</span></div>');
+        }
+
+        // Kişisel skor satırı
+        if (pers) {
+            const cls = pers.diff > 0 ? 'text-th-pos' : pers.diff < 0 ? 'text-th-neg' : 'text-th-muted';
+            const sign = pers.diff > 0 ? '+' : '';
+            lines.push(`<div class="flex items-center justify-between gap-2"><span class="text-th-muted">Kişisel Skor</span><span class="${cls} font-semibold">${sign}${pers.diff} Diff (${pers.active_rounds} tur)</span></div>`);
+        } else {
+            // Parça bazlı ortalama diff göster
+            const pStats = picked.map(x => LAB_PART_STATS[String(x.part.id)]).filter(Boolean);
+            if (pStats.length) {
+                const avgShare = (pStats.reduce((a, b) => a + b.point_share, 0) / pStats.length).toFixed(1);
+                lines.push(`<div class="flex items-center justify-between gap-2"><span class="text-th-muted">Parça Geçmişi</span><span class="text-th-text">Ort. %${avgShare} puan payı</span></div>`);
+            } else {
+                lines.push('<div class="flex items-center justify-between"><span class="text-th-muted">Kişisel Skor</span><span class="text-th-dim">Henüz oynanmadı</span></div>');
+            }
+        }
+
+        if (slotConflicts.length) {
+            lines.push(`<div class="pt-1 border-t border-th-neg-border text-th-neg">Çakışma: ${escHtml(slotConflicts.map(x => x.part.name).join(', '))}</div>`);
+        }
+
+        reportEl.innerHTML = lines.join('');
+    }
+
+    // Üst KPI güncelle
+    const ruleEl = document.getElementById('kpi-lab-rule');
+    const bannerEl = document.getElementById('lab-conflict-banner');
+    if (activeSlots === 0) {
+        ruleEl.className = 'font-mono text-sm font-semibold text-th-dim mt-1';
+        ruleEl.textContent = 'Kombo seçilmedi';
+        bannerEl.classList.add('hidden');
+    } else if (conflicts.length > 0) {
+        ruleEl.className = 'font-mono text-sm font-semibold text-th-neg mt-1';
+        ruleEl.textContent = `${conflicts.length} Parça Çakışması!`;
+        bannerEl.textContent = '3on3 Kural Uyarısı — Aynı parça birden fazla slotta: ' +
+            conflicts.map(c => `${c.name} (Slot ${c.slots.join(' & ')})`).join(' · ');
+        bannerEl.classList.remove('hidden');
+    } else {
+        ruleEl.className = 'font-mono text-sm font-semibold text-th-pos mt-1';
+        ruleEl.textContent = `3on3 Uygun ✓ (${activeSlots}/3 slot)`;
+        bannerEl.classList.add('hidden');
+    }
+
+    const ownEl = document.getElementById('kpi-lab-owned');
+    ownEl.textContent = `${ownedPartsPicked} / ${totalPartsPicked} parça`;
+    ownEl.className = 'font-mono text-sm font-semibold mt-1 ' + (
+        totalPartsPicked === 0 ? 'text-th-dim' : ownedPartsPicked === totalPartsPicked ? 'text-th-pos' : 'text-th-warn'
+    );
+
+    const wtKpi = document.getElementById('kpi-lab-weight');
+    if (weightSlotCount > 0) {
+        const avg = (weightSum / weightSlotCount).toFixed(2);
+        wtKpi.textContent = `Ort. ${avg}g · Top. ${weightSum.toFixed(1)}g`;
+    } else {
+        wtKpi.textContent = '—';
+    }
+
+    const pwrEl = document.getElementById('kpi-lab-power');
+    if (activeSlots === 0) {
+        pwrEl.className = 'font-mono text-sm font-semibold text-th-dim mt-1';
+        pwrEl.textContent = '—';
+    } else {
+        const pTxt = personalHitCount > 0
+            ? `Kişisel ${personalDiffSum > 0 ? '+' : ''}${personalDiffSum}`
+            : 'Yeni deste';
+        pwrEl.className = 'font-mono text-sm font-semibold text-th-text mt-1';
+        pwrEl.textContent = `${metaHitCount}/${activeSlots} Meta · ${pTxt}`;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    rebuildAllSelects(LAB_INITIAL_SLOTS);
+});
+</script>
+{% endblock %}

@@ -17,7 +17,19 @@ import app.database as db_module
 import app.main as main_module
 from app.database import Base, get_db
 from app.meta_sync import parse_beywatch_payload
-from app.models import DeckCombo, MetaCombo, MetaSyncInfo, Part, Player, Round, RoundScore, SparringSession, Tournament
+from app.models import (
+    ClubEvent,
+    ClubMatch,
+    DeckCombo,
+    MetaCombo,
+    MetaSyncInfo,
+    Part,
+    Player,
+    Round,
+    RoundScore,
+    SparringSession,
+    Tournament,
+)
 
 
 def tearDownModule() -> None:
@@ -401,10 +413,15 @@ class BeybladeTrackerTests(unittest.TestCase):
             self.assertEqual(self.client.get("/icon.svg").status_code, 200)
             sw = self.client.get("/sw.js")
             self.assertEqual(sw.status_code, 200)
-            self.assertIn("bx-ledger-v2", sw.text)
+            self.assertIn("bx-ledger-v3", sw.text)
+            self.assertIn("/static/app.css?v=3", sw.text)
+            self.assertIn("/static/vendor/htmx.min.js", sw.text)
+            self.assertIn("/static/vendor/chart.umd.min.js", sw.text)
             css = self.client.get("/static/app.css")
             self.assertEqual(css.status_code, 200)
             self.assertIn("--accent", css.text)
+            self.assertEqual(self.client.get("/static/vendor/htmx.min.js").status_code, 200)
+            self.assertEqual(self.client.get("/static/vendor/chart.umd.min.js").status_code, 200)
 
             r_unauth = self.client.get("/", follow_redirects=False)
             self.assertEqual(r_unauth.status_code, 303)
@@ -936,6 +953,7 @@ class BeybladeTrackerTests(unittest.TestCase):
         home_arda = self.client.get("/", params={"player_id": str(arda_id)}).text
         self.assertIn("Arda Cup", home_arda)
         self.assertNotIn("Mehmet Cup", home_arda)
+        self.assertIn(f"player_id={arda_id}", home_arda)
 
         an_mehmet = self.client.get("/analytics", params={"player_id": str(mehmet_id)}).text
         self.assertIn("Mehmet Cup", an_mehmet)
@@ -948,6 +966,215 @@ class BeybladeTrackerTests(unittest.TestCase):
             kept = db.get(Tournament, t_mehmet)
             self.assertIsNotNone(kept)
             self.assertIsNone(kept.player_id)
+
+    def test_v2_full_backup_export_and_idempotent_restore(self) -> None:
+        self.client.post("/league/players", data={"name": "Ege", "tag": "EGE", "color": "#FF6B00"})
+        with self.SessionTesting() as db:
+            ege_id = db.query(Player).filter_by(name="Ege").one().id
+        self.client.post(
+            "/tournaments",
+            data={"name": "Ege Cup", "event_date": "2026-12-06", "format_type": "3on3", "player_id": str(ege_id)},
+            follow_redirects=False,
+        )
+        self.client.post(
+            "/sparring",
+            data={"combo_a": "Wizard Rod 9-60B", "combo_b": "Phoenix Wing 3-60R", "notes": "Yedek testi"},
+            follow_redirects=False,
+        )
+        with self.SessionTesting() as db:
+            sp_id = db.query(SparringSession).one().id
+        self.client.post(f"/sparring/{sp_id}/finish", data={"side": "a", "finish_type": "over", "delta": "1"})
+
+        exported = self.client.get("/export/json").json()
+        self.assertEqual(exported["schema_version"], 2)
+        self.assertEqual(len(exported["players"]), 1)
+        self.assertEqual(exported["players"][0]["name"], "Ege")
+        self.assertEqual(exported["tournaments"][0]["player_name"], "Ege")
+        self.assertEqual(len(exported["sparring_sessions"]), 1)
+        self.assertEqual(exported["sparring_sessions"][0]["a_over"], 1)
+
+        # Clear players, tournaments, sparring and restore cleanly from exported JSON
+        with self.SessionTesting() as db:
+            db.query(Tournament).delete()
+            db.query(Player).delete()
+            db.query(SparringSession).delete()
+            db.commit()
+
+        raw = json.dumps(exported).encode("utf-8")
+        r_res = self.client.post(
+            "/import/json",
+            data={"include_tournaments": "1"},
+            files={"backup_file": ("v2.json", raw, "application/json")},
+            follow_redirects=True,
+        )
+        self.assertEqual(r_res.status_code, 200)
+        self.assertIn("1 oyuncu", r_res.text)
+        self.assertIn("1 test maçı", r_res.text)
+
+        # Second import must be idempotent (no duplicates)
+        self.client.post(
+            "/import/json",
+            data={"include_tournaments": "1"},
+            files={"backup_file": ("v2.json", raw, "application/json")},
+            follow_redirects=True,
+        )
+        with self.SessionTesting() as db:
+            self.assertEqual(db.query(Player).count(), 1)
+            self.assertEqual(db.query(Tournament).count(), 1)
+            self.assertEqual(db.query(SparringSession).count(), 1)
+            t = db.query(Tournament).one()
+            self.assertIsNotNone(t.player_id)
+            self.assertEqual(db.get(Player, t.player_id).name, "Ege")
+
+    def test_combo_lab_simulator_and_tournament_launch(self) -> None:
+        r_lab = self.client.get("/lab")
+        self.assertEqual(r_lab.status_code, 200)
+        self.assertIn("Kombo Laboratuvarı", r_lab.text)
+        self.assertIn("Wizard Rod", r_lab.text)
+
+        # Empty submission redirects with friendly error
+        r_empty = self.client.post(
+            "/lab/create-tournament",
+            data={"tournament_name": "Empty Lab", "event_date": "2026-12-06"},
+            follow_redirects=True,
+        )
+        self.assertIn("en az 1 eksiksiz kombo", r_empty.text)
+
+        # Launch a 3on3 tournament with 2 BX/UX combos + 1 CX combo
+        r_create = self.client.post(
+            "/lab/create-tournament",
+            data={
+                "tournament_name": "Lab Test 3on3",
+                "event_date": "2026-12-06",
+                "format_type": "3on3",
+                "slot_1_line_type": "BX_UX",
+                "slot_1_blade": "Wizard Rod",
+                "slot_1_ratchet": "9-60",
+                "slot_1_bit": "Ball",
+                "slot_2_line_type": "BX_UX",
+                "slot_2_blade": "Phoenix Wing",
+                "slot_2_ratchet": "3-60",
+                "slot_2_bit": "Rush",
+                "slot_3_line_type": "CX",
+                "slot_3_lock_chip": "Perseus",
+                "slot_3_main_blade": "Dark",
+                "slot_3_assist_blade": "Bumper",
+                "slot_3_ratchet": "9-60",
+                "slot_3_bit": "Ball",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_create.status_code, 303)
+        tid = int(r_create.headers["location"].rsplit("/", 1)[-1])
+
+        with self.SessionTesting() as db:
+            combos = db.query(DeckCombo).filter_by(tournament_id=tid).order_by(DeckCombo.slot_order.asc()).all()
+            self.assertEqual(len(combos), 3)
+            self.assertEqual(combos[0].display_name, "Wizard Rod 9-60 Ball")
+            self.assertEqual(combos[1].display_name, "Phoenix Wing 3-60 Rush")
+            self.assertEqual(combos[2].display_name, "Perseus Dark Bumper 9-60 Ball")
+
+        # Pre-loading Lab from that tournament renders cleanly
+        r_from = self.client.get("/lab", params={"from_tournament": str(tid)})
+        self.assertEqual(r_from.status_code, 200)
+        self.assertIn("Perseus", r_from.text)
+
+    def test_club_swiss_and_round_robin_runner(self) -> None:
+        # Create 3 club players (odd count tests BYE handling in both Swiss & Round-Robin!)
+        for pname in ("Arda", "Can", "Deniz"):
+            self.client.post("/league/players", data={"name": pname})
+        with self.SessionTesting() as db:
+            pids = [str(p.id) for p in db.query(Player).order_by(Player.name.asc()).all()]
+
+        # 1. Swiss Event with 3 players
+        r_sw = self.client.post(
+            "/league/events",
+            data={
+                "name": "Cumartesi Swiss",
+                "event_date": "2026-12-06",
+                "format_type": "swiss",
+                "points_to_win": "4",
+                "player_ids": pids,
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_sw.status_code, 303)
+        sw_id = int(r_sw.headers["location"].rsplit("/", 1)[-1])
+
+        with self.SessionTesting() as db:
+            r1_matches = db.query(ClubMatch).filter_by(event_id=sw_id, round_num=1).all()
+            self.assertEqual(len(r1_matches), 2)
+            bye_matches = [m for m in r1_matches if m.is_bye]
+            real_matches = [m for m in r1_matches if not m.is_bye]
+            self.assertEqual(len(bye_matches), 1)
+            self.assertEqual(len(real_matches), 1)
+            self.assertTrue(bye_matches[0].completed)
+            r1_mid = real_matches[0].id
+            r1_pair = frozenset((real_matches[0].participant_a_id, real_matches[0].participant_b_id))
+            r1_bye_pid = bye_matches[0].participant_a_id
+
+        # Trying next round before R1 real match is scored must not create R2
+        self.client.post(f"/league/events/{sw_id}/next-round", follow_redirects=False)
+        with self.SessionTesting() as db:
+            self.assertEqual(db.query(ClubMatch).filter_by(event_id=sw_id, round_num=2).count(), 0)
+
+        # Record R1 match result (4-2)
+        self.client.post(
+            f"/league/events/{sw_id}/matches/{r1_mid}",
+            data={"score_a": "4", "score_b": "2"},
+            follow_redirects=False,
+        )
+
+        # Generate Swiss Round 2 — must give BYE to a different player and avoid R1 rematch
+        self.client.post(f"/league/events/{sw_id}/next-round", follow_redirects=False)
+        with self.SessionTesting() as db:
+            r2_matches = db.query(ClubMatch).filter_by(event_id=sw_id, round_num=2).all()
+            self.assertEqual(len(r2_matches), 2)
+            r2_bye = [m for m in r2_matches if m.is_bye][0]
+            r2_real = [m for m in r2_matches if not m.is_bye][0]
+            self.assertNotEqual(r2_bye.participant_a_id, r1_bye_pid)
+            self.assertNotEqual(frozenset((r2_real.participant_a_id, r2_real.participant_b_id)), r1_pair)
+
+        ev_html = self.client.get(f"/league/events/{sw_id}").text
+        self.assertIn("Cumartesi Swiss", ev_html)
+        self.assertIn("Canlı Puan Tablosu", ev_html)
+        self.assertIn("BYE", ev_html)
+
+        # Toggle complete + delete
+        self.client.post(f"/league/events/{sw_id}/toggle-status", follow_redirects=False)
+        with self.SessionTesting() as db:
+            self.assertEqual(db.get(ClubEvent, sw_id).status, "completed")
+
+        # 2. Round-Robin Event with 3 players -> 3 rounds, every pair plays once
+        r_rr = self.client.post(
+            "/league/events",
+            data={
+                "name": "Pazar Round Robin",
+                "event_date": "2026-12-06",
+                "format_type": "round_robin",
+                "points_to_win": "4",
+                "player_ids": pids,
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_rr.status_code, 303)
+        rr_id = int(r_rr.headers["location"].rsplit("/", 1)[-1])
+        with self.SessionTesting() as db:
+            rr_matches = db.query(ClubMatch).filter_by(event_id=rr_id).all()
+            real_pairs = {
+                frozenset((m.participant_a_id, m.participant_b_id))
+                for m in rr_matches
+                if not m.is_bye and m.participant_b_id is not None
+            }
+            # 3 players -> 3 unique matchups + 3 byes across 3 rounds
+            self.assertEqual(len(real_pairs), 3)
+            self.assertEqual(sum(1 for m in rr_matches if m.is_bye), 3)
+
+        # Delete events cleanly
+        self.client.post(f"/league/events/{sw_id}/delete", follow_redirects=False)
+        self.client.post(f"/league/events/{rr_id}/delete", follow_redirects=False)
+        with self.SessionTesting() as db:
+            self.assertEqual(db.query(ClubEvent).count(), 0)
 
 
 if __name__ == "__main__":

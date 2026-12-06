@@ -201,3 +201,57 @@ class SparringSession(Base):
     b_burst: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     b_xtreme: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow_naive, nullable=False)
+
+
+class ClubEvent(Base):
+    __tablename__ = "club_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    event_date: Mapped[date] = mapped_column(Date, default=date.today, nullable=False)
+    format_type: Mapped[str] = mapped_column(String(24), default="swiss", nullable=False)  # swiss | round_robin
+    points_to_win: Mapped[int] = mapped_column(Integer, default=4, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)  # active | completed
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow_naive, nullable=False)
+
+    participants: Mapped[list["ClubEventParticipant"]] = relationship(
+        back_populates="event",
+        cascade="all, delete-orphan",
+        order_by="ClubEventParticipant.seed",
+    )
+    matches: Mapped[list["ClubMatch"]] = relationship(
+        back_populates="event",
+        cascade="all, delete-orphan",
+        order_by="ClubMatch.round_num, ClubMatch.table_num",
+    )
+
+
+class ClubEventParticipant(Base):
+    __tablename__ = "club_event_participants"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("club_events.id"), nullable=False, index=True)
+    player_id: Mapped[Optional[int]] = mapped_column(ForeignKey("players.id"), nullable=True, index=True)
+    player_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    player_color: Mapped[str] = mapped_column(String(16), default="#76E600", nullable=False)
+    seed: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+
+    event: Mapped["ClubEvent"] = relationship(back_populates="participants")
+
+
+class ClubMatch(Base):
+    __tablename__ = "club_matches"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("club_events.id"), nullable=False, index=True)
+    round_num: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    table_num: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    participant_a_id: Mapped[int] = mapped_column(ForeignKey("club_event_participants.id"), nullable=False)
+    participant_b_id: Mapped[Optional[int]] = mapped_column(ForeignKey("club_event_participants.id"), nullable=True)
+    score_a: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    score_b: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    winner_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    is_bye: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    event: Mapped["ClubEvent"] = relationship(back_populates="matches")

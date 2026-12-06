@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}{{ event.name }} | Kulüp Turnuvası{% endblock %}
+
+{% block content %}
+{% if msg %}
+<div class="mb-5 px-3.5 py-2.5 rounded-[2px] bg-th-surface border border-th-border text-th-text text-sm">
+    {{ msg }}
+</div>
+{% endif %}
+
+<div class="flex flex-col md:flex-row md:items-end justify-between gap-3 pb-4 mb-5 border-b border-th-border">
+    <div>
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="/league" class="font-mono text-xs text-th-muted hover:text-th-accent">← Kulüp</a>
+            <span class="text-th-dim">/</span>
+            <span class="font-mono text-[10px] uppercase px-1.5 py-0.5 rounded-[2px] border border-th-border text-th-muted">
+                {% if event.format_type == 'swiss' %}Swiss{% else %}Round-Robin{% endif %}
+            </span>
+            <span class="font-mono text-[10px] uppercase px-1.5 py-0.5 rounded-[2px] {% if event.status == 'completed' %}bx-badge-gold{% else %}border border-th-pos text-th-pos{% endif %}">
+                {% if event.status == 'completed' %}Tamamlandı{% else %}Canlı{% endif %}
+            </span>
+        </div>
+        <h1 class="text-xl font-bold tracking-tight text-th-text mt-1">{{ event.name }}</h1>
+        <p class="font-mono text-xs text-th-muted mt-1">
+            {{ event.event_date.strftime('%d.%m.%Y') }} · {{ event.participants|length }} oyuncu · Hedef {{ event.points_to_win }} puan
+            {% if event.format_type == 'swiss' %} · Önerilen Swiss turu: {{ recommended_swiss_rounds }}{% endif %}
+        </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+        {% if event.format_type == 'swiss' and event.status == 'active' %}
+        <form action="/league/events/{{ event.id }}/next-round" method="post">
+            <button type="submit" {% if not latest_done %}disabled{% endif %}
+                class="px-3 py-1.5 rounded-[2px] font-mono text-xs font-semibold transition {% if latest_done %}bg-th-accent hover:bg-th-accent-hover text-th-accent-fg cursor-pointer{% else %}bg-th-surface2 border border-th-border text-th-dim cursor-not-allowed{% endif %}">
+                + Tur {{ latest_round + 1 }} Eşleştir (Swiss)
+            </button>
+        </form>
+        {% endif %}
+        <form action="/league/events/{{ event.id }}/toggle-status" method="post">
+            <button type="submit"
+                class="px-3 py-1.5 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 font-mono text-xs text-th-text transition cursor-pointer">
+                {% if event.status == 'active' %}Turnuvayı Bitir{% else %}Yeniden Aç{% endif %}
+            </button>
+        </form>
+        <form action="/league/events/{{ event.id }}/delete" method="post"
+              data-evname="{{ event.name }}"
+              onsubmit="return confirm(this.dataset.evname + ' turnuvasını silmek istiyor musun?');">
+            <button type="submit"
+                class="px-2.5 py-1.5 rounded-[2px] border border-th-neg-border bg-th-neg-bg text-th-neg font-mono text-xs transition cursor-pointer">
+                Sil
+            </button>
+        </form>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <!-- Sol / Üst: Canlı Puan Durumu & Buchholz -->
+    <section class="lg:col-span-5 bg-th-surface border border-th-border rounded-[3px]">
+        <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex items-center justify-between">
+            <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">Canlı Puan Tablosu</h2>
+            <span class="font-mono text-[10px] text-th-muted">3G · 1B · 0M · Buchholz</span>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left border-collapse tabular">
+                <thead class="bg-th-surface2 border-b border-th-border2 font-mono text-[11px] uppercase text-th-muted">
+                    <tr>
+                        <th class="px-3 py-2 text-center w-10">#</th>
+                        <th class="px-3 py-2">Oyuncu</th>
+                        <th class="px-2 py-2 text-center">G-M</th>
+                        <th class="px-2 py-2 text-right">Pts</th>
+                        <th class="px-2 py-2 text-right" title="Buchholz (Rakiplerin toplam puanı)">Bch</th>
+                        <th class="px-3 py-2 text-right">Diff</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-th-border2">
+                    {% for row in standings %}
+                    {% set pt = row.participant %}
+                    <tr class="hover:bg-th-hover transition-colors">
+                        <td class="px-3 py-2 text-center">
+                            <span class="font-mono text-xs font-bold px-1.5 py-0.5 rounded-[2px] {% if loop.index == 1 %}bx-badge-gold{% elif loop.index == 2 %}bx-badge-silver{% elif loop.index == 3 %}bx-badge-bronze{% else %}text-th-muted{% endif %}">
+                                #{{ loop.index }}
+                            </span>
+                        </td>
+                        <td class="px-3 py-2">
+                            <div class="flex items-center gap-2">
+                                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:{{ pt.player_color }}"></span>
+                                <span class="font-semibold text-th-text truncate">{{ pt.player_name }}</span>
+                            </div>
+                        </td>
+                        <td class="px-2 py-2 font-mono text-xs text-center text-th-muted whitespace-nowrap">
+                            {{ row.wins }}-{{ row.losses }}{% if row.draws %}-{{ row.draws }}{% endif %}
+                        </td>
+                        <td class="px-2 py-2 font-mono text-xs font-bold text-right text-th-accent">{{ row.match_points }}</td>
+                        <td class="px-2 py-2 font-mono text-xs text-right text-th-muted">{{ row.buchholz }}</td>
+                        <td class="px-3 py-2 font-mono text-xs font-semibold text-right {% if row.diff > 0 %}text-th-pos{% elif row.diff < 0 %}text-th-neg{% else %}text-th-dim{% endif %}">
+                            {% if row.diff > 0 %}+{% endif %}{{ row.diff }}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- Sağ: Tur Eşleştirmeleri & Hızlı Skor Girişi -->
+    <div class="lg:col-span-7 space-y-5">
+        {% for rnd in rounds_list %}
+        <section id="round-{{ rnd.round_num }}" class="bg-th-surface border border-th-border rounded-[3px]">
+            <div class="px-4 py-2.5 border-b border-th-border2 bg-th-surface2 flex items-center justify-between">
+                <h2 class="font-mono text-xs font-semibold uppercase tracking-wider text-th-text">
+                    Tur {{ rnd.round_num }} Eşleştirmeleri
+                </h2>
+                <span class="font-mono text-[11px] {% if rnd.all_done %}text-th-pos{% else %}text-th-warn{% endif %}">
+                    {% if rnd.all_done %}Tamamlandı ✓{% else %}Skor Bekleniyor{% endif %}
+                </span>
+            </div>
+
+            <div class="divide-y divide-th-border2">
+                {% for item in rnd.matches %}
+                {% set m = item.match %}
+                {% set pa = item.player_a %}
+                {% set pb = item.player_b %}
+                <div class="p-3.5">
+                    {% if m.is_bye or not pb %}
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <span class="font-mono text-[10px] text-th-dim">M{{ m.table_num }}</span>
+                            <span class="w-2.5 h-2.5 rounded-full" style="background:{{ pa.player_color }}"></span>
+                            <span class="font-semibold text-sm text-th-text">{{ pa.player_name }}</span>
+                        </div>
+                        <span class="font-mono text-xs px-2 py-0.5 rounded-[2px] border border-th-pos text-th-pos">
+                            BYE (+{{ m.score_a }} · Otomatik Galibiyet)
+                        </span>
+                    </div>
+                    {% else %}
+                    <form action="/league/events/{{ event.id }}/matches/{{ m.id }}" method="post"
+                          class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="flex items-center gap-2 min-w-0 flex-1">
+                            <span class="font-mono text-[10px] text-th-dim shrink-0">M{{ m.table_num }}</span>
+                            <div class="flex items-center gap-1.5 min-w-0 flex-1 justify-end text-right">
+                                <span class="text-sm truncate {% if m.completed and m.winner_id == pa.id %}font-bold text-th-pos{% else %}font-medium text-th-text{% endif %}">
+                                    {{ pa.player_name }}
+                                </span>
+                                <span class="w-2 h-2 rounded-full shrink-0" style="background:{{ pa.player_color }}"></span>
+                            </div>
+
+                            <div class="flex items-center gap-1 shrink-0">
+                                <input type="number" name="score_a" min="0" max="99" value="{{ m.score_a }}"
+                                    class="w-12 text-center font-mono text-sm font-semibold rounded-[2px] bg-th-surface2 border border-th-border py-1 text-th-text focus:border-th-accent focus:outline-none" />
+                                <span class="font-mono text-xs text-th-dim">:</span>
+                                <input type="number" name="score_b" min="0" max="99" value="{{ m.score_b }}"
+                                    class="w-12 text-center font-mono text-sm font-semibold rounded-[2px] bg-th-surface2 border border-th-border py-1 text-th-text focus:border-th-accent focus:outline-none" />
+                            </div>
+
+                            <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                                <span class="w-2 h-2 rounded-full shrink-0" style="background:{{ pb.player_color }}"></span>
+                                <span class="text-sm truncate {% if m.completed and m.winner_id == pb.id %}font-bold text-th-pos{% else %}font-medium text-th-text{% endif %}">
+                                    {{ pb.player_name }}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-end gap-1.5 shrink-0">
+                            <button type="submit"
+                                class="px-2.5 py-1 rounded-[2px] font-mono text-xs font-semibold transition cursor-pointer {% if m.completed %}border border-th-border bg-th-surface2 hover:bg-th-surface3 text-th-text{% else %}bg-th-accent hover:bg-th-accent-hover text-th-accent-fg{% endif %}">
+                                {% if m.completed %}Güncelle{% else %}Kaydet{% endif %}
+                            </button>
+                            {% if m.completed %}
+                            <button type="submit" name="reset" value="1" title="Skoru sıfırla"
+                                class="px-2 py-1 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 font-mono text-xs text-th-muted cursor-pointer">
+                                ↺
+                            </button>
+                            {% endif %}
+                        </div>
+                    </form>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

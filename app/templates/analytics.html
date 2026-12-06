@@ -471,7 +471,7 @@
 </section>
 
 {% if chart_labels or tournament_trend|length >= 2 %}
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+<script src="/static/vendor/chart.umd.min.js"></script>
 <script>
 const PART_LABELS = {{ chart_labels | tojson }};
 const PART_DIFFS = {{ chart_diffs | tojson }};

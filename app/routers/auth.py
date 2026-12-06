@@ -57,8 +57,14 @@ def pwa_icon():
     )
 
 
-SW_JS = """const CACHE_NAME = 'bx-ledger-v2';
-const PRECACHE_URLS = ['/static/app.css', '/icon.svg', '/manifest.webmanifest'];
+SW_JS = """const CACHE_NAME = 'bx-ledger-v3';
+const PRECACHE_URLS = [
+  '/static/app.css?v=3',
+  '/static/vendor/htmx.min.js',
+  '/static/vendor/chart.umd.min.js',
+  '/icon.svg',
+  '/manifest.webmanifest'
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
