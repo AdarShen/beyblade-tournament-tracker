@@ -138,6 +138,11 @@
                         <div class="min-w-0">
                             <div class="flex flex-wrap items-center gap-1.5">
                                 <span class="font-semibold text-sm text-th-text">{{ t.name }}</span>
+                                {% if t.player %}
+                                <span class="font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] border border-th-border2 bg-th-surface2 text-th-text inline-flex items-center gap-1">
+                                    <span class="w-1.5 h-1.5 rounded-full" style="background:{{ t.player.color }}"></span>{{ t.player.tag or t.player.name }}
+                                </span>
+                                {% endif %}
                                 {% if t.placement %}
                                 {% set tier = item.placement_tier %}
                                 <span class="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] {% if tier == 'gold' %}bx-badge-gold{% elif tier == 'silver' %}bx-badge-silver{% elif tier == 'bronze' %}bx-badge-bronze{% elif tier == 'top' %}bx-badge-top{% else %}border border-th-border text-th-muted{% endif %}">

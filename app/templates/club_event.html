@@ -134,43 +134,64 @@
                     </div>
                     {% else %}
                     <form action="/league/events/{{ event.id }}/matches/{{ m.id }}" method="post"
-                          class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div class="flex items-center gap-2 min-w-0 flex-1">
-                            <span class="font-mono text-[10px] text-th-dim shrink-0">M{{ m.table_num }}</span>
-                            <div class="flex items-center gap-1.5 min-w-0 flex-1 justify-end text-right">
-                                <span class="text-sm truncate {% if m.completed and m.winner_id == pa.id %}font-bold text-th-pos{% else %}font-medium text-th-text{% endif %}">
-                                    {{ pa.player_name }}
-                                </span>
-                                <span class="w-2 h-2 rounded-full shrink-0" style="background:{{ pa.player_color }}"></span>
+                          class="space-y-2.5 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-3">
+                        <div class="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0 flex-1">
+                            <div class="flex items-center justify-between sm:hidden font-mono text-[10px] text-th-dim">
+                                <span>MASA {{ m.table_num }}</span>
+                                {% if m.completed %}<span class="text-th-pos">KAYITLI</span>{% else %}<span class="text-th-warn">BEKLİYOR</span>{% endif %}
                             </div>
+                            <span class="hidden sm:inline font-mono text-[10px] text-th-dim shrink-0">M{{ m.table_num }}</span>
 
-                            <div class="flex items-center gap-1 shrink-0">
-                                <input type="number" name="score_a" min="0" max="99" value="{{ m.score_a }}"
-                                    class="w-12 text-center font-mono text-sm font-semibold rounded-[2px] bg-th-surface2 border border-th-border py-1 text-th-text focus:border-th-accent focus:outline-none" />
-                                <span class="font-mono text-xs text-th-dim">:</span>
-                                <input type="number" name="score_b" min="0" max="99" value="{{ m.score_b }}"
-                                    class="w-12 text-center font-mono text-sm font-semibold rounded-[2px] bg-th-surface2 border border-th-border py-1 text-th-text focus:border-th-accent focus:outline-none" />
-                            </div>
+                            <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2 flex-1 min-w-0">
+                                <div class="flex items-center gap-1.5 min-w-0 justify-end text-right">
+                                    <span class="text-sm truncate {% if m.completed and m.winner_id == pa.id %}font-bold text-th-pos{% else %}font-medium text-th-text{% endif %}" title="{{ pa.player_name }}">
+                                        {{ pa.player_name }}
+                                    </span>
+                                    <span class="w-2 h-2 rounded-full shrink-0" style="background:{{ pa.player_color }}"></span>
+                                </div>
 
-                            <div class="flex items-center gap-1.5 min-w-0 flex-1">
-                                <span class="w-2 h-2 rounded-full shrink-0" style="background:{{ pb.player_color }}"></span>
-                                <span class="text-sm truncate {% if m.completed and m.winner_id == pb.id %}font-bold text-th-pos{% else %}font-medium text-th-text{% endif %}">
-                                    {{ pb.player_name }}
-                                </span>
+                                <div class="flex items-center gap-1 shrink-0">
+                                    <input type="number" inputmode="numeric" name="score_a" min="0" max="99" value="{{ m.score_a }}"
+                                        class="w-12 text-center font-mono text-sm font-semibold rounded-[2px] bg-th-surface2 border border-th-border py-1 text-th-text focus:border-th-accent focus:outline-none" />
+                                    <span class="font-mono text-xs text-th-dim">:</span>
+                                    <input type="number" inputmode="numeric" name="score_b" min="0" max="99" value="{{ m.score_b }}"
+                                        class="w-12 text-center font-mono text-sm font-semibold rounded-[2px] bg-th-surface2 border border-th-border py-1 text-th-text focus:border-th-accent focus:outline-none" />
+                                </div>
+
+                                <div class="flex items-center gap-1.5 min-w-0">
+                                    <span class="w-2 h-2 rounded-full shrink-0" style="background:{{ pb.player_color }}"></span>
+                                    <span class="text-sm truncate {% if m.completed and m.winner_id == pb.id %}font-bold text-th-pos{% else %}font-medium text-th-text{% endif %}" title="{{ pb.player_name }}">
+                                        {{ pb.player_name }}
+                                    </span>
+                                </div>
                             </div>
                         </div>
 
-                        <div class="flex items-center justify-end gap-1.5 shrink-0">
-                            <button type="submit"
-                                class="px-2.5 py-1 rounded-[2px] font-mono text-xs font-semibold transition cursor-pointer {% if m.completed %}border border-th-border bg-th-surface2 hover:bg-th-surface3 text-th-text{% else %}bg-th-accent hover:bg-th-accent-hover text-th-accent-fg{% endif %}">
-                                {% if m.completed %}Güncelle{% else %}Kaydet{% endif %}
-                            </button>
-                            {% if m.completed %}
-                            <button type="submit" name="reset" value="1" title="Skoru sıfırla"
-                                class="px-2 py-1 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 font-mono text-xs text-th-muted cursor-pointer">
-                                ↺
-                            </button>
-                            {% endif %}
+                        <div class="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 shrink-0 pt-1 sm:pt-0 border-t border-th-border2 sm:border-t-0">
+                            <div class="inline-flex items-center gap-1">
+                                <button type="button" onclick="quickClubWin(this.form, 'a', {{ event.points_to_win }})"
+                                    title="{{ pa.player_name }} {{ event.points_to_win }}-0 kazandı"
+                                    class="px-2 py-1 rounded-[2px] border border-th-border bg-th-surface2 hover:border-th-pos hover:text-th-pos font-mono text-[10px] text-th-muted transition cursor-pointer">
+                                    {{ pa.player_name[:6] }} {{ event.points_to_win }}-0
+                                </button>
+                                <button type="button" onclick="quickClubWin(this.form, 'b', {{ event.points_to_win }})"
+                                    title="{{ pb.player_name }} {{ event.points_to_win }}-0 kazandı"
+                                    class="px-2 py-1 rounded-[2px] border border-th-border bg-th-surface2 hover:border-th-pos hover:text-th-pos font-mono text-[10px] text-th-muted transition cursor-pointer">
+                                    {{ pb.player_name[:6] }} {{ event.points_to_win }}-0
+                                </button>
+                            </div>
+                            <div class="inline-flex items-center gap-1">
+                                <button type="submit"
+                                    class="px-2.5 py-1 rounded-[2px] font-mono text-xs font-semibold transition cursor-pointer {% if m.completed %}border border-th-border bg-th-surface2 hover:bg-th-surface3 text-th-text{% else %}bg-th-accent hover:bg-th-accent-hover text-th-accent-fg{% endif %}">
+                                    {% if m.completed %}Güncelle{% else %}Kaydet{% endif %}
+                                </button>
+                                {% if m.completed %}
+                                <button type="submit" name="reset" value="1" title="Skoru sıfırla"
+                                    class="px-2 py-1 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 font-mono text-xs text-th-muted cursor-pointer">
+                                    ↺
+                                </button>
+                                {% endif %}
+                            </div>
                         </div>
                     </form>
                     {% endif %}
@@ -181,4 +202,13 @@
         {% endfor %}
     </div>
 </div>
+
+<script>
+function quickClubWin(form, side, pts) {
+    if (!form) return;
+    form.elements['score_a'].value = side === 'a' ? pts : 0;
+    form.elements['score_b'].value = side === 'b' ? pts : 0;
+    form.submit();
+}
+</script>
 {% endblock %}

@@ -164,7 +164,7 @@
 
                     <div class="inline-flex border border-th-border rounded-[2px] overflow-hidden text-xs font-mono">
                         <a href="/parts?q={{ q | urlencode }}&category={{ selected_category | urlencode }}"
-                           class="px-2 py-1 {% if not owned_only and not unweighed %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
+                           class="px-2 py-1 {% if not owned_only and not unweighed and not wishlist_only %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}">
                             Tümü
                         </a>
                         <a href="/parts?q={{ q | urlencode }}&category={{ selected_category | urlencode }}&owned_only=1"
@@ -176,6 +176,11 @@
                            title="Elimde olup gramajı girilmemiş parçalar">
                             Tartılmamış
                         </a>
+                        <a href="/parts?q={{ q | urlencode }}&category={{ selected_category | urlencode }}&wishlist=1"
+                           class="px-2 py-1 border-l border-th-border {% if wishlist_only %}bg-th-accent text-th-accent-fg font-semibold{% else %}bg-th-surface text-th-muted hover:bg-th-surface3{% endif %}"
+                           title="Alınacaklar listesi">
+                            ★ <span id="wishlist-total-badge">{{ total_wishlist }}</span>
+                        </a>
                     </div>
                 </div>
             </div>
@@ -184,7 +189,7 @@
             <div class="flex flex-nowrap sm:flex-wrap gap-1.5 font-mono text-[11px] overflow-x-auto bx-no-scrollbar pb-0.5">
                 {% set cat_pills = [('', 'Tümü', cat_counts['all']), ('blade', 'Blade', cat_counts['blade']), ('cx', 'CX', cat_counts['cx']), ('ratchet', 'Ratchet', cat_counts['ratchet']), ('bit', 'Bit', cat_counts['bit'])] %}
                 {% for key, label, cnt in cat_pills %}
-                <a href="/parts?q={{ q | urlencode }}&category={{ key }}{% if owned_only %}&owned_only=1{% endif %}"
+                <a href="/parts?q={{ q | urlencode }}&category={{ key }}{% if owned_only %}&owned_only=1{% endif %}{% if wishlist_only %}&wishlist=1{% endif %}"
                    class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded-[2px] border transition {% if selected_category == key %}bg-th-accent text-th-accent-fg border-th-accent font-semibold{% else %}bg-th-surface border-th-border text-th-muted hover:bg-th-surface3 hover:text-th-text{% endif %}">
                     <span>{{ label }}</span>
                     <span class="text-[10px] opacity-75">{{ cnt.owned }}/{{ cnt.total }}</span>
@@ -195,6 +200,7 @@
             <form method="get" action="/parts" class="flex flex-wrap gap-2">
                 {% if owned_only %}<input type="hidden" name="owned_only" value="1" />{% endif %}
                 {% if unweighed %}<input type="hidden" name="unweighed" value="1" />{% endif %}
+                {% if wishlist_only %}<input type="hidden" name="wishlist" value="1" />{% endif %}
                 <input type="text" name="q" value="{{ q }}" placeholder="Parça ara (Wizard, 9-60, Rush)..."
                     class="flex-1 min-w-[180px] rounded-[2px] bg-th-surface border border-th-border px-2.5 py-1.5 text-sm text-th-text focus:border-th-accent focus:outline-none" />
                 <select name="category" onchange="this.form.submit()"
@@ -232,7 +238,16 @@
                                 {% else %}
                                 <div class="w-8 h-8 bg-th-surface2 border border-th-border2 rounded-[2px] shrink-0 flex items-center justify-center font-mono text-[10px] text-th-dim">—</div>
                                 {% endif %}
-                                <span>{{ p.name }}</span>
+                                <div class="min-w-0">
+                                    <span>{{ p.name }}</span>
+                                    {% set u_cnt = part_usage_counts.get(p.id, 0) %}
+                                    {% if u_cnt > 0 %}
+                                    <span title="Toplam {{ u_cnt }} aktif turnuva turunda oynandı"
+                                          class="ml-1.5 font-mono text-[10px] px-1 py-0 rounded-[2px] border {% if u_cnt >= 15 and p.category in ['bit', 'ratchet', 'ratchet_bit'] %}border-th-warn text-th-warn{% else %}border-th-border2 bg-th-surface2 text-th-muted{% endif %}">
+                                        {{ u_cnt }} tur
+                                    </span>
+                                    {% endif %}
+                                </div>
                             </div>
                         </td>
                         <td class="px-3 py-2 font-mono text-xs text-th-muted">{{ category_labels.get(p.category, p.category) }}</td>
@@ -253,6 +268,14 @@
                         </td>
                         <td class="px-4 py-1.5 text-right" data-owned-cell="{{ p.id }}">
                             <div class="inline-flex items-center gap-1.5">
+                                <button type="button"
+                                    hx-post="/parts/{{ p.id }}/toggle-wishlist"
+                                    hx-swap="outerHTML"
+                                    title="{% if p.wishlist %}Alınacaklar listesinde (çıkar){% else %}Alınacaklar listesine ekle{% endif %}"
+                                    aria-label="Alınacaklar"
+                                    class="p-1 text-sm leading-none transition cursor-pointer {% if p.wishlist %}text-th-warn{% else %}text-th-dim hover:text-th-warn{% endif %}">
+                                    {% if p.wishlist %}★{% else %}☆{% endif %}
+                                </button>
                                 <button type="button"
                                     data-part-id="{{ p.id }}"
                                     data-part-name="{{ p.name }}"
@@ -295,6 +318,15 @@
                         <span class="font-mono text-[10px] uppercase text-th-muted truncate">{{ category_labels.get(p.category, p.category) }}</span>
                         <div class="flex items-center gap-1 shrink-0" data-owned-cell="{{ p.id }}">
                             <button type="button"
+                                hx-post="/parts/{{ p.id }}/toggle-wishlist"
+                                hx-vals='{"compact": "1"}'
+                                hx-swap="outerHTML"
+                                title="{% if p.wishlist %}Alınacaklar listesinde (çıkar){% else %}Alınacaklar listesine ekle{% endif %}"
+                                aria-label="Alınacaklar"
+                                class="p-0.5 text-sm leading-none transition cursor-pointer {% if p.wishlist %}text-th-warn{% else %}text-th-dim hover:text-th-warn{% endif %}">
+                                {% if p.wishlist %}★{% else %}☆{% endif %}
+                            </button>
+                            <button type="button"
                                 data-part-id="{{ p.id }}"
                                 data-part-name="{{ p.name }}"
                                 data-part-category="{{ p.category }}"
@@ -327,6 +359,12 @@
                         <div class="w-16 h-16 bg-th-surface border border-th-border2 rounded-[2px] flex items-center justify-center font-mono text-xs text-th-dim">—</div>
                         {% endif %}
                         <div class="text-xs font-semibold text-th-text leading-snug line-clamp-2">{{ p.name }}</div>
+                        {% set u_cnt = part_usage_counts.get(p.id, 0) %}
+                        {% if u_cnt > 0 %}
+                        <span class="font-mono text-[10px] px-1.5 py-0 rounded-[2px] border {% if u_cnt >= 15 and p.category in ['bit', 'ratchet', 'ratchet_bit'] %}border-th-warn text-th-warn{% else %}border-th-border2 bg-th-surface text-th-muted{% endif %}">
+                            {{ u_cnt }} tur oynandı
+                        </span>
+                        {% endif %}
                     </div>
 
                     <div class="flex items-center justify-between gap-1 pt-2 border-t border-th-border2">

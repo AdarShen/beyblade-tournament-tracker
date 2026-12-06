@@ -1,4 +1,5 @@
 import html
+import json
 from datetime import date
 import re
 import threading
@@ -50,19 +51,22 @@ class PartMatcher:
         # Owned parcalara oncelik ver
         ordered = sorted(parts, key=lambda p: (not p.owned, p.id))
         for p in ordered:
-            cat = p.category
-            norm_map = self.by_cat_norm.setdefault(cat, {})
-            word_map = self.by_cat_words.setdefault(cat, {})
+            self.register(p)
 
-            n_full = _norm(p.name)
-            n_stripped = _norm(_strip_parens(p.name))
-            wk = _word_key(_strip_parens(p.name))
+    def register(self, p: Part) -> None:
+        cat = p.category
+        norm_map = self.by_cat_norm.setdefault(cat, {})
+        word_map = self.by_cat_words.setdefault(cat, {})
 
-            norm_map.setdefault(n_full, p)
-            if n_stripped:
-                norm_map.setdefault(n_stripped, p)
-            if wk:
-                word_map.setdefault(wk, p)
+        n_full = _norm(p.name)
+        n_stripped = _norm(_strip_parens(p.name))
+        wk = _word_key(_strip_parens(p.name))
+
+        norm_map.setdefault(n_full, p)
+        if n_stripped:
+            norm_map.setdefault(n_stripped, p)
+        if wk:
+            word_map.setdefault(wk, p)
 
     def find(self, categories: list[str], names: list[str]) -> Optional[Part]:
         clean_names = [n.strip() for n in names if n and n.strip()]
@@ -240,7 +244,18 @@ def _recommend_best_3on3(evaluated: list[dict]) -> list[dict]:
     return [candidates[0]]
 
 
-def _compute_upgrade_suggestions(evaluated: list[dict]) -> list[dict]:
+ROLE_TO_CATS = {
+    "blade": ["blade"],
+    "main_blade": ["main_blade", "blade"],
+    "lock_chip": ["lock_chip"],
+    "over_blade": ["over_blade"],
+    "assist_blade": ["assist_blade", "over_blade"],
+    "ratchet": ["ratchet"],
+    "bit": ["bit", "ratchet_bit"],
+}
+
+
+def _compute_upgrade_suggestions(evaluated: list[dict], matcher: Optional[PartMatcher] = None) -> list[dict]:
     """1 parca eksik olan meta kombolari gruplayip en yuksek getirili eksik parcalari siralar."""
     buckets: dict[tuple[str, str], dict] = {}
     for e in evaluated:
@@ -252,18 +267,23 @@ def _compute_upgrade_suggestions(evaluated: list[dict]) -> list[dict]:
         mc: MetaCombo = e["combo"]
         tier_up = (mc.tier or "").upper()
         key = (missing_part["role"], _norm(missing_part["label"]))
-        entry = buckets.setdefault(
-            key,
-            {
+        if key not in buckets:
+            in_wishlist = False
+            if matcher is not None:
+                cats = ROLE_TO_CATS.get(missing_part["role"], ["blade"])
+                matched = matcher.find(cats, [missing_part["label"]])
+                in_wishlist = bool(matched and matched.wishlist)
+            buckets[key] = {
                 "label": missing_part["label"],
                 "role": missing_part["role"],
                 "role_label": ROLE_SHORT_LABELS.get(missing_part["role"], missing_part["role"]),
+                "in_wishlist": in_wishlist,
                 "total_unlocks": 0,
                 "top_tier_unlocks": 0,
                 "impact_score": 0,
                 "samples": [],
-            },
-        )
+            }
+        entry = buckets[key]
         entry["total_unlocks"] += 1
         if tier_up in {"X", "S"}:
             entry["top_tier_unlocks"] += 1
@@ -345,6 +365,7 @@ def _insert_meta_combo_into_tournament(
             )
             db.add(part)
             db.flush()
+            matcher.register(part)
         resolved.append((role, part))
 
     display_name = " ".join(p.name for _, p in resolved) if resolved else mc.display_name
@@ -447,7 +468,7 @@ def meta_page(
         )
 
     recommended_3on3 = _recommend_best_3on3(evaluated)
-    upgrade_suggestions = _compute_upgrade_suggestions(evaluated)
+    upgrade_suggestions = _compute_upgrade_suggestions(evaluated, matcher)
 
     # Filtreleme
     filtered = evaluated
@@ -572,6 +593,62 @@ def create_tournament_from_recommended_deck(
 
     db.commit()
     return RedirectResponse(url=f"/tournaments/{t.id}", status_code=303)
+
+
+@router.post("/meta/wishlist-part")
+def toggle_meta_wishlist_part(
+    request: Request,
+    name: str = Form(...),
+    role: str = Form("blade"),
+    db: Session = Depends(get_db),
+):
+    clean_name = name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="Parça adı boş olamaz.")
+
+    cats = ROLE_TO_CATS.get(role.strip(), ["blade"])
+    all_parts = db.execute(select(Part)).scalars().all()
+    matcher = PartMatcher(all_parts)
+    part = matcher.find(cats, [clean_name])
+
+    if part is None:
+        default_cat = cats[0]
+        part = Part(
+            name=clean_name[:120],
+            category=default_cat,
+            line="CX" if default_cat in core.CX_CATEGORIES else "UNKNOWN",
+            owned=False,
+            wishlist=True,
+            source="meta",
+        )
+        db.add(part)
+    else:
+        part.wishlist = not part.wishlist
+
+    db.commit()
+
+    if request.headers.get("HX-Request"):
+        vals_json = html.escape(json.dumps({"name": clean_name, "role": role.strip()}, ensure_ascii=False))
+        if part.wishlist:
+            cls = "border-th-warn bg-th-surface2 text-th-warn"
+            label = "★ Listede"
+        else:
+            cls = "border-th-border bg-th-surface hover:bg-th-surface3 text-th-muted hover:text-th-text"
+            label = "+ Alınacak"
+        return HTMLResponse(
+            f"""
+            <button type="button"
+                hx-post="/meta/wishlist-part"
+                hx-vals="{vals_json}"
+                hx-swap="outerHTML"
+                title="Alınacaklar listesine ekle / çıkar"
+                class="px-2 py-1 rounded-[2px] border text-[10px] font-semibold transition cursor-pointer {cls}">
+                {label}
+            </button>
+            """
+        )
+
+    return RedirectResponse(url="/meta", status_code=303)
 
 
 @router.post("/meta/{meta_id}/add-to-tournament")

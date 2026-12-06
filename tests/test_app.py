@@ -986,7 +986,7 @@ class BeybladeTrackerTests(unittest.TestCase):
         self.client.post(f"/sparring/{sp_id}/finish", data={"side": "a", "finish_type": "over", "delta": "1"})
 
         exported = self.client.get("/export/json").json()
-        self.assertEqual(exported["schema_version"], 2)
+        self.assertEqual(exported["schema_version"], 3)
         self.assertEqual(len(exported["players"]), 1)
         self.assertEqual(exported["players"][0]["name"], "Ege")
         self.assertEqual(exported["tournaments"][0]["player_name"], "Ege")
@@ -1175,6 +1175,144 @@ class BeybladeTrackerTests(unittest.TestCase):
         self.client.post(f"/league/events/{rr_id}/delete", follow_redirects=False)
         with self.SessionTesting() as db:
             self.assertEqual(db.query(ClubEvent).count(), 0)
+
+    def test_security_headers_gzip_wishlist_usage_counter_and_club_backup(self) -> None:
+        # 1. Security headers + Static Cache-Control + GZip compression
+        r_home = self.client.get("/", headers={"Accept-Encoding": "gzip"})
+        self.assertEqual(r_home.status_code, 200)
+        self.assertEqual(r_home.headers.get("x-content-type-options"), "nosniff")
+        self.assertEqual(r_home.headers.get("x-frame-options"), "DENY")
+        self.assertEqual(r_home.headers.get("referrer-policy"), "strict-origin-when-cross-origin")
+        self.assertEqual(r_home.headers.get("content-encoding"), "gzip")
+
+        r_css = self.client.get("/static/app.css")
+        self.assertEqual(r_css.status_code, 200)
+        self.assertIn("max-age=86400", r_css.headers.get("cache-control", ""))
+
+        # 2. Wishlist toggle via /meta/wishlist-part (creates missing part) & /parts?wishlist=1
+        r_meta_wl = self.client.post(
+            "/meta/wishlist-part",
+            data={"name": "Low Rush", "role": "bit"},
+            headers={"HX-Request": "true"},
+        )
+        self.assertEqual(r_meta_wl.status_code, 200)
+        self.assertIn("★ Listede", r_meta_wl.text)
+
+        r_wl_page = self.client.get("/parts", params={"wishlist": "1"})
+        self.assertEqual(r_wl_page.status_code, 200)
+        self.assertIn("Low Rush", r_wl_page.text)
+        self.assertNotIn("Wizard Rod", r_wl_page.text)
+
+        # Marking a wishlisted part as owned automatically clears wishlist
+        with self.SessionTesting() as db:
+            lr_id = db.query(Part).filter_by(name="Low Rush").one().id
+        self.client.post(f"/parts/{lr_id}/toggle-owned")
+        with self.SessionTesting() as db:
+            lr = db.get(Part, lr_id)
+            self.assertTrue(lr.owned)
+            self.assertFalse(lr.wishlist)
+
+        # Toggle wishlist directly on /parts/{id}/toggle-wishlist
+        r_wl_tog = self.client.post(f"/parts/{lr_id}/toggle-wishlist")
+        self.assertEqual(r_wl_tog.status_code, 200)
+        self.assertIn("★", r_wl_tog.text)
+
+        # 3. PartMatcher batch safety when two MetaCombos share a brand-new missing part
+        with self.SessionTesting() as db:
+            mc_a = MetaCombo(
+                external_id="dup-a",
+                display_name="Wizard Rod 9-60 Elevate",
+                line_type="BX_UX",
+                blade_name="Wizard Rod",
+                ratchet_name="9-60",
+                bit_name="Elevate",
+                games=30,
+                wins=12,
+                conversion=40.0,
+                tier="S",
+                rank=5,
+            )
+            mc_b = MetaCombo(
+                external_id="dup-b",
+                display_name="Phoenix Wing 3-60 Elevate",
+                line_type="BX_UX",
+                blade_name="Phoenix Wing",
+                ratchet_name="3-60",
+                bit_name="Elevate",
+                games=25,
+                wins=10,
+                conversion=40.0,
+                tier="A",
+                rank=6,
+            )
+            db.add_all([mc_a, mc_b])
+            db.commit()
+            mc_a_id, mc_b_id = mc_a.id, mc_b.id
+
+        r_batch = self.client.post(
+            "/meta/create-recommended-deck",
+            data={"meta_ids": [str(mc_a_id), str(mc_b_id)], "tournament_name": "Shared Missing Part Cup"},
+            follow_redirects=False,
+        )
+        self.assertEqual(r_batch.status_code, 303)
+        batch_tid = int(r_batch.headers["location"].rsplit("/", 1)[-1])
+
+        # 4. Usage counter shows active tournament rounds on /parts
+        self.client.post(f"/tournaments/{batch_tid}/rounds", data={"label": "R1", "result": "win"})
+        with self.SessionTesting() as db:
+            first_cid = db.query(DeckCombo).filter_by(tournament_id=batch_tid).first().id
+            rnd_id = db.query(Round).filter_by(tournament_id=batch_tid).one().id
+        self.client.post(
+            f"/tournaments/{batch_tid}/scores",
+            data={"round_id": str(rnd_id), "combo_id": str(first_cid), "field": "taken", "value": "3"},
+        )
+        parts_html = self.client.get("/parts").text
+        self.assertIn("1 tur", parts_html)
+
+        # 5. Club Event JSON export & idempotent restore
+        for pname in ("Kaan", "Berk"):
+            self.client.post("/league/players", data={"name": pname})
+        with self.SessionTesting() as db:
+            pids = [str(p.id) for p in db.query(Player).filter(Player.name.in_(["Kaan", "Berk"])).all()]
+        r_ev = self.client.post(
+            "/league/events",
+            data={"name": "Backup Swiss", "event_date": "2026-12-06", "format_type": "swiss", "player_ids": pids},
+            follow_redirects=False,
+        )
+        ev_id = int(r_ev.headers["location"].rsplit("/", 1)[-1])
+        with self.SessionTesting() as db:
+            mid = db.query(ClubMatch).filter_by(event_id=ev_id).one().id
+        self.client.post(f"/league/events/{ev_id}/matches/{mid}", data={"score_a": "4", "score_b": "1"})
+
+        exported = self.client.get("/export/json").json()
+        self.assertEqual(len(exported["club_events"]), 1)
+        self.assertEqual(exported["club_events"][0]["name"], "Backup Swiss")
+
+        with self.SessionTesting() as db:
+            db.query(ClubMatch).delete()
+            db.query(ClubEvent).delete()
+            db.commit()
+
+        raw = json.dumps(exported).encode("utf-8")
+        r_imp = self.client.post(
+            "/import/json",
+            data={"include_tournaments": "1"},
+            files={"backup_file": ("v3.json", raw, "application/json")},
+            follow_redirects=True,
+        )
+        self.assertIn("1 kulüp turnuvası", r_imp.text)
+        # Re-importing must be idempotent
+        self.client.post(
+            "/import/json",
+            data={"include_tournaments": "1"},
+            files={"backup_file": ("v3.json", raw, "application/json")},
+            follow_redirects=True,
+        )
+        with self.SessionTesting() as db:
+            self.assertEqual(db.query(ClubEvent).count(), 1)
+            restored_m = db.query(ClubMatch).one()
+            self.assertEqual(restored_m.score_a, 4)
+            self.assertTrue(restored_m.completed)
 
 
 if __name__ == "__main__":

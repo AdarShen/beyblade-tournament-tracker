@@ -13,6 +13,9 @@ from sqlalchemy.orm import Session, selectinload
 import app.core as core
 from app.database import get_db
 from app.models import (
+    ClubEvent,
+    ClubEventParticipant,
+    ClubMatch,
     DeckCombo,
     DeckComboPart,
     Part,
@@ -395,6 +398,18 @@ def export_backup_json(db: Session = Depends(get_db)):
         .scalars()
         .all()
     )
+    club_events = (
+        db.execute(
+            select(ClubEvent)
+            .options(
+                selectinload(ClubEvent.participants),
+                selectinload(ClubEvent.matches),
+            )
+            .order_by(ClubEvent.event_date.desc(), ClubEvent.id.desc())
+        )
+        .scalars()
+        .all()
+    )
     tournaments = (
         db.execute(
             select(Tournament)
@@ -412,7 +427,7 @@ def export_backup_json(db: Session = Depends(get_db)):
     )
 
     payload = {
-        "schema_version": 2,
+        "schema_version": 3,
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "players": [
             {
@@ -431,6 +446,7 @@ def export_backup_json(db: Session = Depends(get_db)):
                 "line": p.line,
                 "weight_g": p.weight_g,
                 "owned": p.owned,
+                "wishlist": p.wishlist,
                 "source": p.source,
                 "wiki_title": p.wiki_title,
                 "image_url": p.image_url,
@@ -503,6 +519,39 @@ def export_backup_json(db: Session = Depends(get_db)):
                 "b_xtreme": sp.b_xtreme,
             }
             for sp in sparring_sessions
+        ],
+        "club_events": [
+            {
+                "name": ev.name,
+                "event_date": ev.event_date.isoformat(),
+                "format_type": ev.format_type,
+                "points_to_win": ev.points_to_win,
+                "status": ev.status,
+                "participants": [
+                    {
+                        "id": pt.id,
+                        "player_name": pt.player_name,
+                        "player_color": pt.player_color,
+                        "seed": pt.seed,
+                    }
+                    for pt in ev.participants
+                ],
+                "matches": [
+                    {
+                        "round_num": m.round_num,
+                        "table_num": m.table_num,
+                        "participant_a_id": m.participant_a_id,
+                        "participant_b_id": m.participant_b_id,
+                        "score_a": m.score_a,
+                        "score_b": m.score_b,
+                        "winner_id": m.winner_id,
+                        "is_bye": m.is_bye,
+                        "completed": m.completed,
+                    }
+                    for m in ev.matches
+                ],
+            }
+            for ev in club_events
         ],
     }
 
@@ -649,6 +698,9 @@ async def import_backup_json(
             if "owned" in item and bool(item["owned"]) != existing.owned:
                 existing.owned = bool(item["owned"])
                 changed = True
+            if "wishlist" in item and bool(item["wishlist"]) != existing.wishlist:
+                existing.wishlist = bool(item["wishlist"])
+                changed = True
             if weight_val is not None and existing.weight_g != weight_val:
                 existing.weight_g = weight_val
                 changed = True
@@ -664,6 +716,7 @@ async def import_backup_json(
                 line=item.get("line") if item.get("line") in {"BX", "UX", "CX", "UNKNOWN"} else "UNKNOWN",
                 weight_g=weight_val,
                 owned=bool(item.get("owned", False)),
+                wishlist=bool(item.get("wishlist", False)),
                 source=(item.get("source") or "import")[:32],
                 wiki_title=(item.get("wiki_title") or None),
                 image_url=img_raw,
@@ -696,6 +749,7 @@ async def import_backup_json(
 
     tournaments_created = 0
     sparring_created = 0
+    club_events_created = 0
     if include_tournaments == "1":
         existing_tourneys = {
             (t.name.lower(), t.event_date.isoformat())
@@ -875,12 +929,94 @@ async def import_backup_json(
             existing_sparring.add(sp_key)
             sparring_created += 1
 
+        existing_events = {
+            (ev.name.lower(), ev.event_date.isoformat())
+            for ev in db.execute(select(ClubEvent)).scalars().all()
+        }
+        for ev_item in payload.get("club_events") or []:
+            if not isinstance(ev_item, dict):
+                continue
+            ev_name = (ev_item.get("name") or "").strip()[:150]
+            if not ev_name:
+                continue
+            ev_date_str = (ev_item.get("event_date") or "").strip()
+            try:
+                ev_date = date.fromisoformat(ev_date_str) if ev_date_str else date.today()
+            except ValueError:
+                ev_date = date.today()
+            ev_key = (ev_name.lower(), ev_date.isoformat())
+            if ev_key in existing_events:
+                continue
+
+            new_ev = ClubEvent(
+                name=ev_name,
+                event_date=ev_date,
+                format_type=ev_item.get("format_type") if ev_item.get("format_type") in {"swiss", "round_robin"} else "swiss",
+                points_to_win=max(1, min(20, int(ev_item.get("points_to_win") or 4))),
+                status=ev_item.get("status") if ev_item.get("status") in {"active", "completed"} else "active",
+            )
+            db.add(new_ev)
+            db.flush()
+            existing_events.add(ev_key)
+            club_events_created += 1
+
+            pt_id_map: dict[int, int] = {}
+            for s_idx, pt_item in enumerate(ev_item.get("participants") or [], start=1):
+                if not isinstance(pt_item, dict):
+                    continue
+                pt_name = (pt_item.get("player_name") or "").strip()[:80]
+                if not pt_name:
+                    continue
+                pl_match = existing_players.get(pt_name.lower())
+                pt_col = (pt_item.get("player_color") or "#76E600").strip()
+                if not (len(pt_col) == 7 and pt_col.startswith("#")):
+                    pt_col = "#76E600"
+                new_pt = ClubEventParticipant(
+                    event_id=new_ev.id,
+                    player_id=pl_match.id if pl_match else None,
+                    player_name=pt_name,
+                    player_color=pt_col,
+                    seed=int(pt_item.get("seed") or s_idx),
+                )
+                db.add(new_pt)
+                db.flush()
+                if pt_item.get("id") is not None:
+                    pt_id_map[int(pt_item["id"])] = new_pt.id
+
+            for m_item in ev_item.get("matches") or []:
+                if not isinstance(m_item, dict):
+                    continue
+                old_a = m_item.get("participant_a_id")
+                old_b = m_item.get("participant_b_id")
+                old_w = m_item.get("winner_id")
+                new_a = pt_id_map.get(int(old_a)) if old_a is not None else None
+                new_b = pt_id_map.get(int(old_b)) if old_b is not None else None
+                new_w = pt_id_map.get(int(old_w)) if old_w is not None else None
+                if new_a is None:
+                    continue
+                db.add(
+                    ClubMatch(
+                        event_id=new_ev.id,
+                        round_num=max(1, int(m_item.get("round_num") or 1)),
+                        table_num=max(1, int(m_item.get("table_num") or 1)),
+                        participant_a_id=new_a,
+                        participant_b_id=new_b,
+                        score_a=max(0, int(m_item.get("score_a") or 0)),
+                        score_b=max(0, int(m_item.get("score_b") or 0)),
+                        winner_id=new_w,
+                        is_bye=bool(m_item.get("is_bye", False)),
+                        completed=bool(m_item.get("completed", False)),
+                    )
+                )
+
     db.commit()
     extra_parts = []
     if players_created:
         extra_parts.append(f"{players_created} oyuncu")
     if sparring_created:
         extra_parts.append(f"{sparring_created} test maçı")
+    if club_events_created:
+        extra_parts.append(f"{club_events_created} kulüp turnuvası")
     extra_str = (", " + ", ".join(extra_parts)) if extra_parts else ""
     msg = (
         f"Yedek geri yüklendi: {parts_updated} parça güncellendi, "

@@ -29,6 +29,12 @@
             {% endfor %}
         </select>
         {% endif %}
+        {% if recommended_lab_slots %}
+        <button type="button" onclick="loadRecommendedMetaDeck()"
+            class="px-2.5 py-1.5 rounded-[2px] bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-mono text-xs font-semibold transition cursor-pointer">
+            ★ WBO En İyi 3on3'ü Doldur
+        </button>
+        {% endif %}
         <button type="button" onclick="resetLabSlots()"
             class="px-2.5 py-1.5 rounded-[2px] border border-th-border bg-th-surface hover:bg-th-surface3 font-mono text-xs text-th-muted hover:text-th-text transition cursor-pointer">
             Sıfırla
@@ -200,6 +206,7 @@ const LAB_PARTS = {{ parts_payload | tojson }};
 const LAB_PERSONAL_COMBOS = {{ personal_combos | tojson }};
 const LAB_PART_STATS = {{ part_stats | tojson }};
 const LAB_META_BY_SIG = {{ meta_by_sig | tojson }};
+const LAB_RECOMMENDED_SLOTS = {{ recommended_lab_slots | tojson }};
 const LAB_INITIAL_SLOTS = {{ initial_slots | tojson }};
 
 const PARTS_BY_CAT = {};
@@ -293,6 +300,12 @@ function rebuildAllSelects(initialState) {
         }
     }
     evaluateLab();
+}
+
+function loadRecommendedMetaDeck() {
+    if (!LAB_RECOMMENDED_SLOTS || !LAB_RECOMMENDED_SLOTS.length) return;
+    const slots = [0, 1, 2].map(i => LAB_RECOMMENDED_SLOTS[i] || { line_type: 'BX_UX', parts: {} });
+    rebuildAllSelects(slots);
 }
 
 function resetLabSlots() {

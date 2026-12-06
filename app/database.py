@@ -50,6 +50,12 @@ def run_migrations() -> None:
         if "image_url" not in existing_cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE parts ADD COLUMN image_url VARCHAR(500)"))
+        if "wishlist" not in existing_cols:
+            default_expr = "0" if engine.dialect.name == "sqlite" else "FALSE"
+            with engine.begin() as conn:
+                conn.execute(
+                    text(f"ALTER TABLE parts ADD COLUMN wishlist BOOLEAN NOT NULL DEFAULT {default_expr}")
+                )
 
     if "round_scores" in table_names:
         score_cols = {col["name"] for col in insp.get_columns("round_scores")}

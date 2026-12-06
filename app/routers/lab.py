@@ -21,6 +21,7 @@ from app.routers.meta import (
     PartMatcher,
     _build_personal_stats_by_part_sig,
     _extract_meta_components,
+    _recommend_best_3on3,
 )
 
 router = APIRouter()
@@ -112,21 +113,27 @@ def combo_lab_page(
     personal_combos = {_sig_key(sig): stats for sig, stats in personal_raw.items()}
     part_stats = _build_part_personal_stats(db)
 
-    # WBO Meta imzalari (part_id imza -> meta ozeti)
+    # WBO Meta imzalari (part_id imza -> meta ozeti) + Otomatik En Iyi 3on3
     matcher = PartMatcher(parts)
     meta_rows = db.execute(select(MetaCombo).order_by(MetaCombo.rank.asc())).scalars().all()
     meta_by_sig: dict[str, dict] = {}
+    evaluated_for_rec: list[dict] = []
     for mc in meta_rows:
         comps = _extract_meta_components(mc)
         matched_ids: list[int] = []
+        matched_role_map: dict[str, str] = {}
         all_matched = True
-        for _role, _label, cats, names in comps:
+        all_owned = True
+        for role, _label, cats, names in comps:
             hit = matcher.find(cats, names)
             if hit:
                 matched_ids.append(hit.id)
+                matched_role_map[role] = hit.name
+                if not hit.owned:
+                    all_owned = False
             else:
                 all_matched = False
-                break
+                all_owned = False
         if all_matched and matched_ids:
             sk = _sig_key(matched_ids)
             if sk not in meta_by_sig:
@@ -139,6 +146,24 @@ def combo_lab_page(
                     "conversion": round(mc.conversion, 1),
                     "pick_rate": round(mc.pick_rate, 1),
                 }
+            if all_owned:
+                evaluated_for_rec.append(
+                    {
+                        "combo": mc,
+                        "readiness": "ready",
+                        "part_ids": set(matched_ids),
+                        "role_map": matched_role_map,
+                    }
+                )
+
+    rec_items = _recommend_best_3on3(evaluated_for_rec)
+    recommended_lab_slots = [
+        {
+            "line_type": item["combo"].line_type if item["combo"].line_type in {"BX_UX", "CX"} else "BX_UX",
+            "parts": item["role_map"],
+        }
+        for item in rec_items[:3]
+    ]
 
     # Opsiyonel: mevcut turnuvadan 3 slotu doldur
     initial_slots = [
@@ -165,6 +190,7 @@ def combo_lab_page(
             "personal_combos": personal_combos,
             "part_stats": part_stats,
             "meta_by_sig": meta_by_sig,
+            "recommended_lab_slots": recommended_lab_slots,
             "initial_slots": initial_slots,
             "tournaments": tournaments,
             "selected_from_tid": selected_from_tid,

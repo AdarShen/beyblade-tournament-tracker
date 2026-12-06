@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 import app.core as core
 from app.database import SessionLocal, get_db
-from app.models import DeckComboPart, Part
+from app.models import DeckComboPart, Part, RoundScore
 from app.wiki_sync import sync_parts_from_wiki
 
 router = APIRouter()
@@ -87,6 +87,7 @@ def parts_catalog(
     category: str = "",
     owned_only: str = "",
     unweighed: str = "",
+    wishlist: str = "",
     msg: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
@@ -104,12 +105,17 @@ def parts_catalog(
         stmt = stmt.where(Part.owned.is_(True))
     if unweighed == "1":
         stmt = stmt.where(Part.weight_g.is_(None))
+    if wishlist == "1":
+        stmt = stmt.where(Part.wishlist.is_(True))
 
-    parts = db.execute(stmt.order_by(Part.owned.desc(), Part.category.asc(), Part.name.asc())).scalars().all()
-    all_cat_rows = db.execute(select(Part.category, Part.owned, Part.weight_g)).all()
+    parts = db.execute(
+        stmt.order_by(Part.owned.desc(), Part.wishlist.desc(), Part.category.asc(), Part.name.asc())
+    ).scalars().all()
+    all_cat_rows = db.execute(select(Part.category, Part.owned, Part.weight_g, Part.wishlist)).all()
     total_all = len(all_cat_rows)
-    total_owned = sum(1 for _, ow, _ in all_cat_rows if ow)
-    owned_weighed = sum(1 for _, ow, wg in all_cat_rows if ow and wg is not None)
+    total_owned = sum(1 for _, ow, _, _ in all_cat_rows if ow)
+    total_wishlist = sum(1 for _, _, _, wl in all_cat_rows if wl)
+    owned_weighed = sum(1 for _, ow, wg, _ in all_cat_rows if ow and wg is not None)
     owned_weigh_pct = round((owned_weighed / total_owned) * 100, 1) if total_owned > 0 else 0.0
 
     cat_counts: dict[str, dict[str, int]] = {
@@ -122,7 +128,7 @@ def parts_catalog(
     for c_key in core.CATEGORY_LABELS:
         cat_counts.setdefault(c_key, {"owned": 0, "total": 0})
 
-    for c_name, ow, _ in all_cat_rows:
+    for c_name, ow, _, _ in all_cat_rows:
         if c_name in cat_counts:
             cat_counts[c_name]["total"] += 1
             if ow:
@@ -140,6 +146,13 @@ def parts_catalog(
         sync_running = _sync_state["status"] == "running"
 
     used_part_ids = set(db.execute(select(DeckComboPart.part_id)).scalars().all())
+    usage_rows = db.execute(
+        select(DeckComboPart.part_id, func.count(RoundScore.id))
+        .join(RoundScore, RoundScore.deck_combo_id == DeckComboPart.deck_combo_id)
+        .where((RoundScore.taken > 0) | (RoundScore.given > 0))
+        .group_by(DeckComboPart.part_id)
+    ).all()
+    part_usage_counts = {pid: int(cnt) for pid, cnt in usage_rows}
 
     return core.templates.TemplateResponse(
         request=request,
@@ -150,13 +163,16 @@ def parts_catalog(
             "selected_category": cat,
             "owned_only": owned_only == "1",
             "unweighed": unweighed == "1",
+            "wishlist_only": wishlist == "1",
             "total_owned": total_owned,
+            "total_wishlist": total_wishlist,
             "total_all": total_all,
             "owned_weighed": owned_weighed,
             "owned_weigh_pct": owned_weigh_pct,
             "cat_counts": cat_counts,
             "category_labels": core.CATEGORY_LABELS,
             "used_part_ids": used_part_ids,
+            "part_usage_counts": part_usage_counts,
             "sync_running": sync_running,
             "msg": msg,
         },
@@ -317,9 +333,12 @@ def toggle_part_owned(
         raise HTTPException(status_code=404, detail="Parça bulunamadı.")
 
     part.owned = not part.owned
+    if part.owned and part.wishlist:
+        part.wishlist = False
     db.commit()
 
     total_owned = db.execute(select(func.count(Part.id)).where(Part.owned.is_(True))).scalar_one()
+    total_wishlist = db.execute(select(func.count(Part.id)).where(Part.wishlist.is_(True))).scalar_one()
 
     if part.owned:
         btn_cls = "bg-th-accent hover:bg-th-accent-hover text-th-accent-fg border-th-accent font-semibold"
@@ -343,6 +362,44 @@ def toggle_part_owned(
             {btn_txt}
         </button>
         <span id="owned-total-badge" hx-swap-oob="true">{total_owned}</span>
+        <span id="wishlist-total-badge" hx-swap-oob="true">{total_wishlist}</span>
+        """
+    )
+
+
+@router.post("/parts/{part_id}/toggle-wishlist", response_class=HTMLResponse)
+def toggle_part_wishlist(
+    part_id: int,
+    compact: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    part = db.get(Part, part_id)
+    if not part:
+        raise HTTPException(status_code=404, detail="Parça bulunamadı.")
+
+    part.wishlist = not part.wishlist
+    db.commit()
+
+    total_wishlist = db.execute(select(func.count(Part.id)).where(Part.wishlist.is_(True))).scalar_one()
+    is_compact = compact == "1"
+    hx_vals_attr = 'hx-vals=\'{"compact": "1"}\'' if is_compact else ""
+    cls = "text-th-warn" if part.wishlist else "text-th-dim hover:text-th-warn"
+    pad = "p-0.5" if is_compact else "p-1"
+    star = "★" if part.wishlist else "☆"
+    title = "Alınacaklar listesinde (çıkar)" if part.wishlist else "Alınacaklar listesine ekle"
+
+    return HTMLResponse(
+        f"""
+        <button type="button"
+            hx-post="/parts/{part.id}/toggle-wishlist"
+            {hx_vals_attr}
+            hx-swap="outerHTML"
+            title="{title}"
+            aria-label="{title}"
+            class="{pad} text-sm leading-none transition cursor-pointer {cls}">
+            {star}
+        </button>
+        <span id="wishlist-total-badge" hx-swap-oob="true">{total_wishlist}</span>
         """
     )
 

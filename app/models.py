@@ -32,6 +32,7 @@ class Part(Base):
     spin: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
     weight_g: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     owned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    wishlist: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     source: Mapped[str] = mapped_column(String(32), default="wiki", nullable=False)
     wiki_title: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     image_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
