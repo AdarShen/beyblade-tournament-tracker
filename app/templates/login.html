@@ -21,10 +21,10 @@
             {{ msg }}
         </div>
         {% endif %}
-        <form action="/login" method="post" class="space-y-3.5">
+        <form action="/login" method="post" id="bx-login-form" class="space-y-3.5">
             <div>
                 <label class="block font-mono text-[11px] uppercase tracking-wider text-th-muted mb-1">Kullanıcı Adı</label>
-                <input type="text" name="username" value="{{ default_username or 'admin' }}" autocomplete="username" required
+                <input type="text" id="bx-login-username" name="username" value="{{ default_username or 'admin' }}" autocomplete="username" required
                     class="w-full rounded-[2px] bg-th-bg border border-th-border px-3 py-2 text-sm text-th-text focus:outline-none focus:border-th-accent" />
             </div>
             <div>
@@ -32,6 +32,10 @@
                 <input type="password" name="password" autocomplete="current-password" required autofocus
                     class="w-full rounded-[2px] bg-th-bg border border-th-border px-3 py-2 text-sm text-th-text focus:outline-none focus:border-th-accent" />
             </div>
+            <label class="flex items-center gap-2 text-xs text-th-muted cursor-pointer select-none">
+                <input type="checkbox" id="bx-login-remember" name="remember" value="1" checked class="accent-[var(--accent)]" />
+                <span>Beni hatırla <span class="font-mono text-[10px] text-th-dim">(30 gün)</span></span>
+            </label>
             <button type="submit"
                 class="w-full bg-th-accent hover:bg-th-accent-hover text-th-accent-fg font-semibold py-2 rounded-[2px] text-sm transition cursor-pointer">
                 Giriş Yap
@@ -43,5 +47,23 @@
         </div>
         {% endif %}
     </div>
+    <script>
+        (function() {
+            const uInput = document.getElementById('bx-login-username');
+            const rCheck = document.getElementById('bx-login-remember');
+            const form = document.getElementById('bx-login-form');
+            const savedUser = localStorage.getItem('bx_last_username');
+            if (uInput && savedUser) uInput.value = savedUser;
+            if (form && uInput && rCheck) {
+                form.addEventListener('submit', () => {
+                    if (rCheck.checked && uInput.value.trim()) {
+                        localStorage.setItem('bx_last_username', uInput.value.trim());
+                    } else {
+                        localStorage.removeItem('bx_last_username');
+                    }
+                });
+            }
+        })();
+    </script>
 </body>
 </html>

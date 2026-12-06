@@ -25,15 +25,17 @@ PWA_ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
 """
 
 
-def _set_auth_cookie(resp: Response, request: Request, user: User) -> None:
-    resp.set_cookie(
-        key=core.AUTH_COOKIE_NAME,
-        value=core.make_session_token(user),
-        httponly=True,
-        samesite="lax",
-        secure=core.is_https_request(request),
-        max_age=60 * 60 * 24 * 30,
-    )
+def _set_auth_cookie(resp: Response, request: Request, user: User, remember: bool = True) -> None:
+    kwargs = {
+        "key": core.AUTH_COOKIE_NAME,
+        "value": core.make_session_token(user),
+        "httponly": True,
+        "samesite": "lax",
+        "secure": core.is_https_request(request),
+    }
+    if remember:
+        kwargs["max_age"] = 60 * 60 * 24 * 30
+    resp.set_cookie(**kwargs)
 
 
 def _build_sw_js(asset_ver: str) -> str:
@@ -172,6 +174,7 @@ def login_submit(
     request: Request,
     password: str = Form(...),
     username: str = Form(""),
+    remember: Optional[str] = Form(None),
     db: Session = Depends(get_db),
 ):
     if not core.has_auth_enabled(db):
@@ -213,7 +216,7 @@ def login_submit(
         core.ensure_player_for_user(db, user)
         db.commit()
         resp = RedirectResponse(url="/", status_code=303)
-        _set_auth_cookie(resp, request, user)
+        _set_auth_cookie(resp, request, user, remember=(remember == "1"))
         return resp
 
     core.record_login_failure(client_ip)

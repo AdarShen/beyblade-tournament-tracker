@@ -440,7 +440,7 @@ class BeybladeTrackerTests(unittest.TestCase):
 
             r_https = self.client.post(
                 "/login",
-                data={"password": "secret123"},
+                data={"password": "secret123", "remember": "1"},
                 headers={"x-forwarded-proto": "https", "x-forwarded-for": "10.0.0.1"},
                 follow_redirects=False,
             )
@@ -448,6 +448,17 @@ class BeybladeTrackerTests(unittest.TestCase):
             set_cookie = r_https.headers.get("set-cookie", "")
             self.assertIn("Secure", set_cookie)
             self.assertIn("HttpOnly", set_cookie)
+            self.assertIn("Max-Age=2592000", set_cookie)
+
+            # Without remember=1 -> session cookie (no Max-Age)
+            r_session = self.client.post(
+                "/login",
+                data={"password": "secret123"},
+                headers={"x-forwarded-proto": "https", "x-forwarded-for": "10.0.0.2"},
+                follow_redirects=False,
+            )
+            self.assertEqual(r_session.status_code, 303)
+            self.assertNotIn("Max-Age", r_session.headers.get("set-cookie", ""))
 
             for _ in range(core_module.LOGIN_RATE_LIMIT_MAX):
                 r_fail = self.client.post(
